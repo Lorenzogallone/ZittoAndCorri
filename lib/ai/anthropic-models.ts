@@ -1,6 +1,7 @@
 // Curated Anthropic models for the coach (direct API). Pure module: used by
 // the client, the cost calculation and the settings UI. Ids and prices come
-// from the claude-api skill (cached 2026-11-03), never from memory.
+// from the claude-api skill (cached 2026-11-03); the Haiku cache-read price assumes
+// the usual 0.1x of input, which the skill does not list.
 
 export interface AnthropicModel {
   id: string;
@@ -64,5 +65,10 @@ export function anthropicPrice(id: string, promptTokens = 0): { input: number; o
  */
 export const isGeneration5 = (id: string) => /^claude-(opus|sonnet|haiku|fable|mythos)-5(-|$)/.test(id);
 
-/** Server-side fallbacks on refusal: Opus/Sonnet/Fable 5.x, never Haiku. */
-export const supportsFallbacks = (id: string) => /^claude-(opus|sonnet|fable)-5(-|$)/.test(id);
+/**
+ * Server-side fallbacks on refusal with `fallbacks: "default"`: only the models the
+ * claude-api skill lists for it. Not Haiku (no server-side fallback), not Claude
+ * Sonnet 5 or Fable 5 (not in the list: the parameter could be rejected).
+ */
+const FALLBACK_MODELS = new Set(["claude-opus-5-5", "claude-opus-5", "claude-sonnet-5-5", "claude-fable-5-1", "claude-fable-5-2"]);
+export const supportsFallbacks = (id: string) => FALLBACK_MODELS.has(id);

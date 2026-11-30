@@ -99,6 +99,7 @@ test("effort and fallbacks only where the model supports them; never fallbacks o
   assert.ok(!isGeneration5("claude-sonnet-4-6") && !isGeneration5("claude-3-5-haiku"));
   assert.ok(supportsFallbacks("claude-opus-5-5") && supportsFallbacks("claude-sonnet-5-5"));
   assert.ok(!supportsFallbacks("claude-haiku-5-5") && !supportsFallbacks("claude-opus-4-8"));
+  assert.ok(!supportsFallbacks("claude-sonnet-5") && !supportsFallbacks("claude-fable-5"));
 });
 
 // ── cost ────────────────────────────────────────────────────────────────────
