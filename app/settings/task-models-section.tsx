@@ -167,7 +167,7 @@ function TaskRow({
               type="button"
               disabled={disabled || pending || !keys.anthropic || !isAnthropicModelId(customModel.trim())}
               onClick={() => { void save("anthropic", customModel.trim()); setCustomModel(""); }}
-              className="shrink-0 rounded-xl bg-muted px-4 text-sm font-medium disabled:opacity-50"
+              className="pressable h-11 shrink-0 rounded-xl bg-muted px-4 text-sm font-medium disabled:opacity-50"
             >
               {t("anthropicCustomSave")}
             </button>

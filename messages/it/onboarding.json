@@ -52,7 +52,7 @@
     "openrouterLink": "Crea una chiave su OpenRouter ↗",
     "later": "In seguito puoi cambiare servizio e scegliere modelli diversi per chat e analisi da Impostazioni → Coach.",
     "anthropicHint": "Claude direttamente da Anthropic, a consumo. Opus è il più capace; Sonnet e Haiku costano meno.",
-    "anthropicKey": "Chiave Anthropic",
+    "anthropicKey": "Chiave Anthropic (Claude)",
     "anthropicLink": "Crea una chiave nella console Anthropic ↗",
     "anthropicModelPlaceholder": "Oppure scrivi l'id, es. claude-sonnet-5-5"
   },

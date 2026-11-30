@@ -52,7 +52,7 @@
     "openrouterLink": "Create a key on OpenRouter ↗",
     "later": "Later you can switch service and pick different models for chat and analysis in Settings → Coach.",
     "anthropicHint": "Claude straight from Anthropic, pay as you go. Opus is the most capable; Sonnet and Haiku cost less.",
-    "anthropicKey": "Anthropic key",
+    "anthropicKey": "Anthropic (Claude) key",
     "anthropicLink": "Create a key in the Anthropic console ↗",
     "anthropicModelPlaceholder": "Or type the id, e.g. claude-sonnet-5-5"
   },

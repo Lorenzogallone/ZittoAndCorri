@@ -114,9 +114,11 @@ export async function generateAnthropic<T>(
     else throw error;
   }
 
-  // The price is that of the model that actually answered (a fallback may have).
-  const served = anthropicPrice(message.model) ? message.model : opts.model;
-  const usage = anthropicUsage(served, message.usage, anthropicPrice(served));
+  // Billed model: the one that answered (a fallback may have). A fallback target
+  // outside our list has no price here: the cost stays unknown instead of wrong.
+  const served = message.model || opts.model;
+  const promptTokens = (message.usage.input_tokens ?? 0) + (message.usage.cache_read_input_tokens ?? 0) + (message.usage.cache_creation_input_tokens ?? 0);
+  const usage = anthropicUsage(served, message.usage, anthropicPrice(served, promptTokens));
 
   if (message.stop_reason === "refusal") {
     const refusal = new AnthropicRefusalError(message.stop_details?.category ?? null);

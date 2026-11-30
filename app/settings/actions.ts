@@ -260,7 +260,8 @@ export async function deleteAnthropicKey(): Promise<{ error?: string; ok?: boole
   try {
     // I compiti che usavano Anthropic passano da soli a un altro provider configurato (getAiConfig).
     await removeAnthropicApiKey(user.id);
-    await setAiProvider(user.id, "gemini");
+    // Only if the saved provider was Anthropic: tasks without a stored route keep their provider otherwise.
+    await supabase.from("profiles").update({ ai_provider: "gemini" }).eq("id", user.id).eq("ai_provider", "anthropic");
   } catch (error) {
     console.error("deleteAnthropicKey:", error instanceof Error ? error.message : error);
     return { error: t("keyRemoveFailed") };

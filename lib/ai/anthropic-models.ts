@@ -12,12 +12,14 @@ export interface AnthropicModel {
   cacheRead: number;
   /** Server-side refusal fallbacks ("default") apply; not offered on Haiku. */
   fallbacks: boolean;
+  /** Second rate card for prompts over 100K tokens (Haiku 5.5 only). */
+  long?: { input: number; output: number; cacheRead: number };
 }
 
 export const ANTHROPIC_MODELS: readonly AnthropicModel[] = [
   { id: "claude-opus-5-5", label: "Claude Opus 5.5", input: 4, output: 20, cacheRead: 0.2, fallbacks: true },
   { id: "claude-sonnet-5-5", label: "Claude Sonnet 5.5", input: 2, output: 10, cacheRead: 0.1, fallbacks: true },
-  { id: "claude-haiku-5-5", label: "Claude Haiku 5.5", input: 0.1, output: 0.5, cacheRead: 0.01, fallbacks: false },
+  { id: "claude-haiku-5-5", label: "Claude Haiku 5.5", input: 0.1, output: 0.5, cacheRead: 0.01, fallbacks: false, long: { input: 0.5, output: 2.5, cacheRead: 0.05 } },
 ];
 
 /** Default from the skill: the most capable model; the user lowers it per task in settings. */
@@ -42,10 +44,18 @@ export function normalizeAnthropicModel(value: string | null | undefined): strin
   return isAnthropicModelId(value) ? value : DEFAULT_ANTHROPIC_MODEL;
 }
 
-/** Price list of a curated model; null for a hand-typed id (cost unknown). */
-export function anthropicPrice(id: string): { input: number; output: number; cached: number; cacheWrite: number } | null {
+/** Prompts above this many tokens use the second rate card (Haiku 5.5). */
+export const LONG_PROMPT_TOKENS = 100_000;
+
+/**
+ * Price list of a curated model; null for a hand-typed id (cost unknown).
+ * `promptTokens` (fresh + cache read + cache write) picks the rate card.
+ */
+export function anthropicPrice(id: string, promptTokens = 0): { input: number; output: number; cached: number; cacheWrite: number } | null {
   const model = ANTHROPIC_MODELS.find((m) => m.id === id);
-  return model ? { input: model.input, output: model.output, cached: model.cacheRead, cacheWrite: model.input * CACHE_WRITE_MULTIPLIER } : null;
+  if (!model) return null;
+  const card = model.long && promptTokens > LONG_PROMPT_TOKENS ? model.long : model;
+  return { input: card.input, output: card.output, cached: "cacheRead" in card ? card.cacheRead : model.cacheRead, cacheWrite: card.input * CACHE_WRITE_MULTIPLIER };
 }
 
 /**

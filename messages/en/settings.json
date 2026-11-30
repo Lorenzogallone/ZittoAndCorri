@@ -97,7 +97,7 @@
     "month": {
       "title": "Spending this month",
       "summary": "Chat {chat} · Analysis {analysis} · {calls, plural, one {# call} other {# calls}}.",
-      "summaryEstimated": "Chat {chat} · Analysis {analysis} · {calls, plural, one {# call} other {# calls}}. Gemini costs are estimated at list price: on the free plan you pay nothing."
+      "summaryEstimated": "Chat {chat} · Analysis {analysis} · {calls, plural, one {# call} other {# calls}}. Gemini and Anthropic costs are estimated at list price (on the free Gemini plan you pay nothing)."
     },
     "anthropicModelFor": "Anthropic model for {task}",
     "anthropicPriceLine": "List price {input} / {output} per M tokens",

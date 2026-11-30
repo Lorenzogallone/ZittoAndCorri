@@ -79,6 +79,10 @@ test("model list: exact ids and list prices from the skill; the default is Opus 
   assert.equal(anthropicPrice("claude-haiku-5-5")?.input, 0.1);
   assert.equal(anthropicPrice("claude-sonnet-5-5")!.cacheWrite, 2 * 1.25);
   assert.equal(anthropicPrice("claude-future-9"), null);
+  // Haiku 5.5: second rate card above 100K prompt tokens ($0.50 / $2.50, cache read 0.1x).
+  assert.deepEqual(anthropicPrice("claude-haiku-5-5", 100_000), { input: 0.1, output: 0.5, cached: 0.01, cacheWrite: 0.125 });
+  assert.deepEqual(anthropicPrice("claude-haiku-5-5", 100_001), { input: 0.5, output: 2.5, cached: 0.05, cacheWrite: 0.625 });
+  assert.equal(anthropicPrice("claude-opus-5-5", 900_000)!.input, 4);
 });
 
 test("hand-typed ids: only ^claude-[a-z0-9-]+$", () => {
@@ -167,7 +171,7 @@ function walk(node: unknown, visit: (n: Record<string, unknown>) => void) {
   Object.values(node).forEach((n) => walk(n, visit));
 }
 
-test("Anthropic schema: additionalProperties false and full required on every object, unsupported keywords gone", () => {
+test("Anthropic schema: additionalProperties false on every object, unsupported keywords and formats gone, required untouched", () => {
   const base = toJsonSchema(coachLike);
   const snapshot = JSON.stringify(base);
   const out = toAnthropicSchema(base);
@@ -179,23 +183,25 @@ test("Anthropic schema: additionalProperties false and full required on every ob
     if (node.type === "object") {
       objects++;
       assert.equal(node.additionalProperties, false);
-      assert.deepEqual([...(node.required as string[])].sort(), Object.keys(node.properties as object).sort());
+      assert.ok(Array.isArray(node.required));
     }
     assert.ok(!Array.isArray(node.type) || !node.type.includes("null"), "nullable uses anyOf, not a type array");
   });
   assert.equal(objects, 2);
+  // Optional stays optional: the zod parsers accept the field missing.
+  const item = (out.properties as Record<string, { items: { required: string[] } }>).workouts.items;
+  assert.deepEqual(item.required, ["date", "km"]);
+  assert.deepEqual((out as { required: string[] }).required, ["message", "score", "kind", "workouts"]);
 });
 
-test("Anthropic schema: nullable and optional fields become anyOf with null; enums lose the null inside the branch", () => {
+test("Anthropic schema: nullable fields become anyOf with null; enums lose the null inside the branch; unknown formats dropped", () => {
   const out = toAnthropicSchema(toJsonSchema(coachLike)) as { properties: Record<string, Record<string, unknown>> };
   assert.deepEqual(out.properties.score, { anyOf: [{ type: "integer" }, { type: "null" }] });
   assert.deepEqual(out.properties.kind, { anyOf: [{ type: "string", enum: ["easy", "long"] }, { type: "null" }] });
   assert.equal(out.properties.message.type, "string");
   assert.equal(out.properties.message.description, "reply");
-  const item = (out.properties.workouts as { items: { properties: Record<string, unknown>; required: string[] } }).items;
-  // "note" was optional: it is now required but may be null.
-  assert.deepEqual(item.properties.note, { anyOf: [{ type: "string" }, { type: "null" }] });
-  assert.deepEqual(item.required.sort(), ["date", "km", "note"]);
+  const odd = toAnthropicSchema({ type: "object", properties: { n: { type: "integer", format: "int32" }, d: { type: "string", format: "date" } } });
+  assert.deepEqual(odd.properties, { n: { type: "integer" }, d: { type: "string", format: "date" } });
 });
 
 test("a tolerant parse still reads JSON wrapped in a code block (retry without format)", () => {

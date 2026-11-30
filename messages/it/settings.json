@@ -97,7 +97,7 @@
     "month": {
       "title": "Spesa di questo mese",
       "summary": "Chat {chat} · Analisi {analysis} · {calls, plural, one {# chiamata} other {# chiamate}}.",
-      "summaryEstimated": "Chat {chat} · Analisi {analysis} · {calls, plural, one {# chiamata} other {# chiamate}}. I costi di Gemini sono stimati a listino: con il piano gratuito non paghi nulla."
+      "summaryEstimated": "Chat {chat} · Analisi {analysis} · {calls, plural, one {# chiamata} other {# chiamate}}. I costi di Gemini e Anthropic sono stimati a listino (con il piano gratuito di Gemini non paghi nulla)."
     },
     "anthropicModelFor": "Modello Anthropic per {task}",
     "anthropicPriceLine": "Listino {input} / {output} per M token",

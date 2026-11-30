@@ -38,21 +38,25 @@ export function extractJson(text: string): unknown {
 }
 
 
-/** Keywords the structured-output format of the Anthropic API does not accept. */
+/**
+ * Keywords the structured-output format rejects (claude-api skill, "JSON Schema
+ * Limitations"): numeric constraints, string constraints, array size constraints.
+ * `pattern`, `default` and `examples` go too: not in the documented supported set.
+ */
 const UNSUPPORTED_KEYWORDS = new Set([
   "minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum", "multipleOf",
   "minLength", "maxLength", "pattern", "minItems", "maxItems", "uniqueItems",
   "minProperties", "maxProperties", "default", "examples", "$schema",
 ]);
 
+/** String formats the skill lists as supported; any other `format` is dropped. */
+const SUPPORTED_FORMATS = new Set([
+  "date-time", "time", "date", "duration", "email", "hostname", "uri", "ipv4", "ipv6", "uuid",
+]);
+
 const NULL_SCHEMA: JsonSchema = { type: "null" };
 
-const allowsNull = (schema: JsonSchema) =>
-  schema.type === "null" ||
-  (Array.isArray(schema.type) && schema.type.includes("null")) ||
-  (Array.isArray(schema.anyOf) && schema.anyOf.some((sub) => (sub as JsonSchema).type === "null"));
-
-/** `type: ["string", "null"]` → `anyOf: [{type: "string"}, {type: "null"}]` (what the format documents). */
+/** `type: ["string", "null"]` → `anyOf: [{type: "string"}, {type: "null"}]` (anyOf and null are documented). */
 function nullableToAnyOf(schema: JsonSchema): JsonSchema {
   if (!Array.isArray(schema.type) || !schema.type.includes("null")) return schema;
   const types = schema.type.filter((t) => t !== "null");
@@ -65,15 +69,16 @@ function nullableToAnyOf(schema: JsonSchema): JsonSchema {
 
 /**
  * JSON Schema adjusted for `output_config.format` (Anthropic): every object has
- * `additionalProperties: false` and `required` listing all of its keys (optional
- * ones become nullable), nullable types use `anyOf`, and the unsupported constraint
- * keywords are dropped. The callers' zod parsers still validate the real ranges.
- * Pure: does not modify the input.
+ * `additionalProperties: false` (the one thing the format requires), nullable types
+ * use `anyOf`, and the unsupported keywords are dropped. `required` is kept as the
+ * schema says (optional fields stay optional: the callers' zod parsers use nullish).
+ * The real ranges are still validated by those parsers. Pure: does not modify the input.
  */
 export function toAnthropicSchema(schema: JsonSchema): JsonSchema {
   const out: JsonSchema = {};
   for (const [key, value] of Object.entries(schema)) {
     if (UNSUPPORTED_KEYWORDS.has(key)) continue;
+    if (key === "format" && !SUPPORTED_FORMATS.has(String(value))) continue;
     if (key === "properties" && value && typeof value === "object") {
       out.properties = Object.fromEntries(
         Object.entries(value as Record<string, JsonSchema>).map(([name, sub]) => [name, toAnthropicSchema(sub)]),
@@ -87,13 +92,8 @@ export function toAnthropicSchema(schema: JsonSchema): JsonSchema {
     }
   }
   const isObject = out.type === "object" || (Array.isArray(out.type) && out.type.includes("object"));
-  if (isObject && out.properties) {
-    const properties = out.properties as Record<string, JsonSchema>;
-    const required = new Set(Array.isArray(out.required) ? (out.required as string[]) : []);
-    for (const [name, sub] of Object.entries(properties)) {
-      if (!required.has(name) && !allowsNull(sub)) properties[name] = { anyOf: [sub, NULL_SCHEMA] };
-    }
-    out.required = Object.keys(properties);
+  if (isObject) {
+    out.required = Array.isArray(out.required) ? out.required : [];
     out.additionalProperties = false;
   }
   return nullableToAnyOf(out);
