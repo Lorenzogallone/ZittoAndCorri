@@ -2,7 +2,7 @@
 
 Zitto e Corri is a mobile-first running coach delivered as a Progressive Web
 App. It combines activity tracking, training plans, performance insights, and a
-personal AI coach (Gemini or OpenRouter) in one installable web app.
+personal AI coach (Gemini, OpenRouter or Anthropic) in one installable web app.
 
 The app is available in English and Italian (see [Languages](#languages)).
 
@@ -38,8 +38,9 @@ The app is available in English and Italian (see [Languages](#languages)).
   plan, race predictions, personal records, pace checks on quality sessions and
   running totals by week, month, year and all time.
 - Provides a conversational coach that can suggest plan changes for approval.
-  Each athlete brings their own key: Gemini (Google AI Studio) or OpenRouter
-  (one key for hundreds of models), with a model per task (chat, run analysis).
+  Each athlete brings their own key: Gemini (Google AI Studio), OpenRouter
+  (one key for hundreds of models) or Anthropic (Claude, direct API), with a
+  provider and a model per task (chat, run analysis).
 - Works with or without a race: the goal can be a race with a date, a generic
   "get better at this distance", or no goal at all.
 - Keeps each athlete's coach memory, preferences, and data separate.
@@ -56,8 +57,8 @@ The app is available in English and Italian (see [Languages](#languages)).
 - npm
 - A Supabase project
 - Optionally, Google OAuth configured in Supabase Authentication (email sign-in needs no setup)
-- An AI key for each user who wants AI coaching: Gemini (Google AI Studio) or
-  OpenRouter
+- An AI key for each user who wants AI coaching: Gemini (Google AI Studio),
+  OpenRouter or Anthropic (Claude API)
 
 ## Getting started
 
@@ -88,7 +89,7 @@ SUPABASE_SECRET_KEY=your-server-side-secret-key
 ```
 
 Initialize the Supabase database by applying every SQL file in
-`supabase/migrations` in order (`0001` to `0033`; numbers 0020 and 0031 do not
+`supabase/migrations` in order (`0001` to `0034`; numbers 0020 and 0031 do not
 exist). On an existing database apply only the files newer than the last one
 you ran. Paste each file into the Supabase SQL editor (or run them with `psql`).
 
@@ -127,7 +128,7 @@ minus notifications; the cron endpoints reject calls without `CRON_SECRET`.
 
 Open [http://localhost:3000](http://localhost:3000), sign in with your email (or
 Google), and complete the onboarding flow. AI features remain disabled until the user adds a
-personal Gemini or OpenRouter key, in onboarding or later under
+personal Gemini, OpenRouter or Anthropic key, in onboarding or later under
 **Settings → Coach**.
 
 ## Languages
@@ -166,11 +167,14 @@ where noted. Everything can be changed later in Settings.
 3. **Goal** — prepare a race (distance and date required, name and target time
    optional), improve on a distance (no date, generic goal) or just train (no
    goal).
-4. **Coach AI** — choose Gemini or OpenRouter and paste the key; the key is
-   verified before saving. For OpenRouter pick a suggested model (the first
-   chat and analysis model) or type a model id; without a model the key is not
-   enough to start the coach. OpenRouter needs
-   `supabase/migrations/0023_coach_proposals_and_openrouter.sql`.
+4. **Coach AI** — choose Gemini, OpenRouter or Anthropic and paste the key; the
+   key is verified before saving (for Anthropic by listing the models, which
+   costs nothing). For OpenRouter pick a suggested model (the first chat and
+   analysis model) or type a model id; without a model the key is not enough to
+   start the coach. For Anthropic pick Claude Opus 5.5, Sonnet 5.5 or Haiku 5.5
+   (Sonnet and Haiku cost much less) or type a `claude-…` id. OpenRouter needs
+   `supabase/migrations/0023_coach_proposals_and_openrouter.sql`, Anthropic
+   `supabase/migrations/0034_anthropic.sql`.
 5. **Watch** — which watches are supported (Amazfit today, other brands in
    progress) and an option to open **Settings → Connections** right after.
 
@@ -185,7 +189,7 @@ where noted. Everything can be changed later in Settings.
 - **Profile** — goal, training status, fitness and fatigue, weekly distance,
   race predictions, personal records and pace trend.
 - **Settings** — athlete data, heat adjustment, appearance, notifications,
-  AI keys and models (Gemini, OpenRouter), imports, Intervals.icu and Zepp OS.
+  AI keys and models (Gemini, OpenRouter, Anthropic), imports, Intervals.icu and Zepp OS.
 
 ## Supported watches
 
@@ -330,8 +334,8 @@ as the browser version.
 
 - Supabase Row Level Security separates user data.
 - The Supabase secret key is used only by server-side code.
-- Gemini and OpenRouter keys are supplied by users and stored encrypted
-  through Supabase Vault.
+- Gemini, OpenRouter and Anthropic keys are supplied by users and stored
+  encrypted through Supabase Vault (Anthropic: `0034_anthropic.sql`).
 - Zepp OS uses a dedicated revocable token created during pairing.
 - Import keys and pairing codes should be treated as private credentials.
 
@@ -364,7 +368,7 @@ and that the deployment supports HTTPS.
 Zitto e Corri is a personal project, not a medical device. Training plans,
 AI feedback and race predictions are estimates: listen to your body and talk
 to a doctor before starting or changing training, especially with health
-conditions. The AI coach runs on your own Gemini or OpenRouter key, and their
+conditions. The AI coach runs on your own Gemini, OpenRouter or Anthropic key, and their
 terms and costs apply. Amazfit, Zepp, Garmin, Intervals.icu and the other names
 mentioned are trademarks of their owners; this project is not affiliated with
 or endorsed by them.

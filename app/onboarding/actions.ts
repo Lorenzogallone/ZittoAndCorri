@@ -6,7 +6,10 @@ import { createClient } from "@/lib/supabase/server";
 import { parseDecimal, parseDuration } from "@/lib/format";
 import { verifyGeminiApiKey } from "@/lib/ai/gemini";
 import { OpenRouterError, verifyOpenRouterKey } from "@/lib/ai/openrouter";
-import { setAiProvider, storeGeminiApiKey, storeOpenRouterApiKey } from "@/lib/ai/credentials";
+import { setAiProvider, storeAnthropicApiKey, storeGeminiApiKey, storeOpenRouterApiKey } from "@/lib/ai/credentials";
+import { verifyAnthropicKey } from "@/lib/ai/anthropic";
+import { isAnthropicModelId } from "@/lib/ai/anthropic-models";
+import Anthropic from "@anthropic-ai/sdk";
 import { generalGoalName } from "@/lib/goals";
 import { saveProfileLocale } from "@/lib/profile-locale";
 import { getLocale } from "next-intl/server";
@@ -61,10 +64,17 @@ export async function completeOnboarding(
     }
   }
 
-  const provider = String(formData.get("ai_provider") ?? "gemini") === "openrouter" ? "openrouter" : "gemini";
+  const chosenProvider = String(formData.get("ai_provider") ?? "gemini");
+  const provider = chosenProvider === "openrouter" || chosenProvider === "anthropic" ? chosenProvider : "gemini";
   const geminiKey = String(formData.get("gemini_key") ?? "").trim();
   const openRouterKey = String(formData.get("openrouter_key") ?? "").trim();
   const openRouterModel = String(formData.get("openrouter_model") ?? "").trim();
+  const anthropicKey = String(formData.get("anthropic_key") ?? "").trim();
+  const anthropicModel = String(formData.get("anthropic_model") ?? "").trim();
+  if (provider === "anthropic" && anthropicKey) {
+    if (anthropicKey.length < 16) return { error: t("anthropicKeyShort") };
+    if (!isAnthropicModelId(anthropicModel)) return { error: t("anthropicModel") };
+  }
   if (provider === "openrouter" && openRouterKey) {
     if (openRouterKey.length < 16) return { error: t("openrouterKeyShort") };
     if (!/^[a-z0-9][\w.-]*\/[\w.:-]+$/i.test(openRouterModel) || openRouterModel.length > 120) {
@@ -95,6 +105,24 @@ export async function completeOnboarding(
       const code = (error as { code?: string } | null)?.code;
       const notMigrated = code === "PGRST202" || code === "42P01" || code === "PGRST205" || code === "42703";
       return { error: notMigrated ? t("openrouterMigration") : t("openrouterSave") };
+    }
+  }
+
+  if (provider === "anthropic" && anthropicKey) {
+    try {
+      await verifyAnthropicKey(anthropicKey);
+    } catch (error) {
+      console.error("completeOnboarding anthropic verify:", error instanceof Error ? error.message : error);
+      return { error: error instanceof Anthropic.AuthenticationError ? t("anthropicInvalid") : t("anthropicVerify") };
+    }
+    try {
+      await storeAnthropicApiKey(user.id, anthropicKey, anthropicModel);
+      await setAiProvider(user.id, "anthropic");
+    } catch (error) {
+      console.error("completeOnboarding anthropic store:", error instanceof Error ? error.message : error);
+      const code = (error as { code?: string } | null)?.code;
+      const notMigrated = code === "PGRST202" || code === "42P01" || code === "PGRST205" || code === "42703";
+      return { error: notMigrated ? t("anthropicMigration") : t("anthropicSave") };
     }
   }
 

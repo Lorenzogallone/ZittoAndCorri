@@ -4,8 +4,11 @@
 // also remembered, so switching in chat does not lose the choice. Pure module.
 
 import { normalizeGeminiModel } from "./models.ts";
+import { normalizeAnthropicModel } from "./anthropic-models.ts";
 
-export type AiProvider = "gemini" | "openrouter";
+export type AiProvider = "gemini" | "openrouter" | "anthropic";
+
+export const AI_PROVIDERS: readonly AiProvider[] = ["gemini", "openrouter", "anthropic"];
 
 export const AI_TASKS = ["chat", "analysis"] as const;
 export type AiTask = (typeof AI_TASKS)[number];
@@ -21,11 +24,13 @@ export interface TaskRoute {
   gemini: string | null;
   /** OpenRouter model for this task; null = the one saved with the key. */
   openrouter: string | null;
+  /** Anthropic model for this task; null = the one saved with the key (or the default). */
+  anthropic: string | null;
 }
 
 export type AiRouting = Record<AiTask, TaskRoute>;
 
-const isProvider = (value: unknown): value is AiProvider => value === "gemini" || value === "openrouter";
+const isProvider = (value: unknown): value is AiProvider => AI_PROVIDERS.includes(value as AiProvider);
 const modelOrNull = (value: unknown) => (typeof value === "string" && value.trim() && value.length <= 120 ? value.trim() : null);
 
 /** Reads `profiles.ai_routing`; missing tasks use the previously chosen provider (ai_provider). */
@@ -37,6 +42,7 @@ export function parseRouting(raw: unknown, legacyProvider: AiProvider): AiRoutin
       provider: isProvider(value.provider) ? value.provider : legacyProvider,
       gemini: modelOrNull(value.gemini),
       openrouter: modelOrNull(value.openrouter),
+      anthropic: modelOrNull(value.anthropic),
     };
   };
   return { chat: route("chat"), analysis: route("analysis") };
@@ -51,6 +57,8 @@ export interface ProviderAvailability {
   gemini: { configured: boolean; model: string | null };
   /** Saved OpenRouter key and the model saved with the key (may be missing). */
   openrouter: { configured: boolean; model: string | null };
+  /** Saved Anthropic key and the model saved with it (may be missing: the default applies). */
+  anthropic: { configured: boolean; model: string | null };
 }
 
 /** Model the task would use with that provider, or null if unusable. */
@@ -58,17 +66,19 @@ export function taskModel(route: TaskRoute, provider: AiProvider, available: Pro
   if (provider === "gemini") {
     return available.gemini.configured ? normalizeGeminiModel(route.gemini ?? available.gemini.model) : null;
   }
+  if (provider === "anthropic") {
+    return available.anthropic.configured ? normalizeAnthropicModel(route.anthropic ?? available.anthropic.model) : null;
+  }
   return available.openrouter.configured ? route.openrouter ?? available.openrouter.model : null;
 }
 
 /**
  * Effective provider and model of the task: the chosen one if ready, otherwise
- * the other (better an answer from the other provider than none). Null if
- * neither is configured.
+ * the others in the usual order (better an answer from another provider than none).
+ * Null if none is configured.
  */
 export function resolveTask(route: TaskRoute, available: ProviderAvailability): { provider: AiProvider; model: string } | null {
-  const other: AiProvider = route.provider === "gemini" ? "openrouter" : "gemini";
-  for (const provider of [route.provider, other]) {
+  for (const provider of [route.provider, ...AI_PROVIDERS.filter((p) => p !== route.provider)]) {
     const model = taskModel(route, provider, available);
     if (model) return { provider, model };
   }

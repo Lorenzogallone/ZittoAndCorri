@@ -9,10 +9,12 @@ import { sanitizePrefs, type ThemePrefs } from "@/lib/theme";
 import crypto from "crypto";
 import { verifyGeminiApiKey } from "@/lib/ai/gemini";
 import {
+  removeAnthropicApiKey,
   removeGeminiApiKey,
   removeOpenRouterApiKey,
   setAiProvider,
   setAiRoute,
+  storeAnthropicApiKey,
   storeGeminiApiKey,
   storeOpenRouterApiKey,
   type AiProvider,
@@ -20,6 +22,9 @@ import {
 } from "@/lib/ai/credentials";
 import { OpenRouterError, verifyOpenRouterKey } from "@/lib/ai/openrouter";
 import { isGeminiModelId } from "@/lib/ai/models";
+import Anthropic from "@anthropic-ai/sdk";
+import { verifyAnthropicKey } from "@/lib/ai/anthropic";
+import { isAnthropicModelId } from "@/lib/ai/anthropic-models";
 
 export interface ProfileFormState {
   error?: string;
@@ -223,23 +228,65 @@ export async function deleteOpenRouterKey(): Promise<{ error?: string; ok?: bool
   return { ok: true };
 }
 
+export async function saveAnthropicKey(apiKey: string): Promise<{ error?: string; ok?: boolean }> {
+  const t = await getTranslations("settings.errors");
+  const supabase = await createClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) redirect("/login");
+  const key = apiKey.trim();
+  if (key.length < 16) return { error: t("anthropicKeyInvalidFormat") };
+  try {
+    await verifyAnthropicKey(key);
+  } catch (error) {
+    console.error("saveAnthropicKey verify:", error instanceof Error ? error.message : error);
+    return { error: error instanceof Anthropic.AuthenticationError ? t("anthropicKeyUnauthorized") : t("anthropicVerifyFailed") };
+  }
+  try {
+    await storeAnthropicApiKey(user.id, key);
+  } catch (error) {
+    console.error("saveAnthropicKey:", error instanceof Error ? error.message : error);
+    return { error: notMigrated(error) ? t("anthropicMigration") : t("keySaveFailed") };
+  }
+  revalidatePath("/settings");
+  revalidatePath("/");
+  return { ok: true };
+}
+
+export async function deleteAnthropicKey(): Promise<{ error?: string; ok?: boolean }> {
+  const t = await getTranslations("settings.errors");
+  const supabase = await createClient();
+  const { data: { user } } = await supabase.auth.getUser();
+  if (!user) redirect("/login");
+  try {
+    // I compiti che usavano Anthropic passano da soli a un altro provider configurato (getAiConfig).
+    await removeAnthropicApiKey(user.id);
+    await setAiProvider(user.id, "gemini");
+  } catch (error) {
+    console.error("deleteAnthropicKey:", error instanceof Error ? error.message : error);
+    return { error: t("keyRemoveFailed") };
+  }
+  revalidatePath("/");
+  return { ok: true };
+}
+
 /** Provider e modello predefiniti per la chat del coach o per l'analisi delle corse. */
 export async function saveAiRoute(task: AiTask, provider: AiProvider, model: string): Promise<{ error?: string; ok?: boolean }> {
   const t = await getTranslations("settings.errors");
   if (task !== "chat" && task !== "analysis") return { error: t("invalidTask") };
-  if (provider !== "gemini" && provider !== "openrouter") return { error: t("invalidProvider") };
+  if (provider !== "gemini" && provider !== "openrouter" && provider !== "anthropic") return { error: t("invalidProvider") };
   const chosen = model.trim();
-  if (provider === "gemini" ? !isGeminiModelId(chosen) : !isOpenRouterModel(chosen)) return { error: t("invalidModel") };
+  const validModel = provider === "gemini" ? isGeminiModelId(chosen) : provider === "anthropic" ? isAnthropicModelId(chosen) : isOpenRouterModel(chosen);
+  if (!validModel) return { error: t("invalidModel") };
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) redirect("/login");
   const { data: credential, error: credentialError } = await supabase
-    .from(provider === "gemini" ? "user_ai_credentials" : "user_openrouter_credentials")
+    .from(provider === "gemini" ? "user_ai_credentials" : provider === "anthropic" ? "user_anthropic_credentials" : "user_openrouter_credentials")
     .select("user_id")
     .eq("user_id", user.id)
     .maybeSingle<{ user_id: string }>();
-  if (credentialError) return { error: notMigrated(credentialError) ? t("openrouterMigration") : t("modelSaveFailed") };
-  if (!credential) return { error: t("addKeyFirst", { provider: provider === "gemini" ? "Gemini" : "OpenRouter" }) };
+  if (credentialError) return { error: notMigrated(credentialError) ? t(provider === "anthropic" ? "anthropicMigration" : "openrouterMigration") : t("modelSaveFailed") };
+  if (!credential) return { error: t("addKeyFirst", { provider: provider === "gemini" ? "Gemini" : provider === "anthropic" ? "Anthropic" : "OpenRouter" }) };
   try {
     await setAiRoute(user.id, task, { provider, [provider]: chosen });
   } catch (error) {

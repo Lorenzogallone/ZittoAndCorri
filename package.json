@@ -12,6 +12,7 @@
     "test:core": "node --experimental-strip-types --test tests/*.test.ts"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.14.0",
     "@garmin/fitsdk": "^21.205.0",
     "@google/genai": "^2.8.0",
     "@supabase/ssr": "^0.10.3",

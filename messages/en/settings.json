@@ -92,13 +92,20 @@
     "priceLine": "List price {input} / {output} per M tokens, free within Google's limits",
     "chooseModel": "Choose a model",
     "pickerTitle": "Model for {task}",
-    "noKeys": "Add a Gemini or OpenRouter key below, then choose which model to use for chat and which one for analysis.",
+    "noKeys": "Add a Gemini, OpenRouter or Anthropic key below, then choose which model to use for chat and which one for analysis.",
     "migrationNeeded": "To choose a model for chat and one for analysis, the database needs updating (migration 0024).",
     "month": {
       "title": "Spending this month",
       "summary": "Chat {chat} · Analysis {analysis} · {calls, plural, one {# call} other {# calls}}.",
       "summaryEstimated": "Chat {chat} · Analysis {analysis} · {calls, plural, one {# call} other {# calls}}. Gemini costs are estimated at list price: on the free plan you pay nothing."
-    }
+    },
+    "anthropicModelFor": "Anthropic model for {task}",
+    "anthropicPriceLine": "List price {input} / {output} per M tokens",
+    "anthropicHint": "Opus is the most capable and the most expensive. Sonnet and Haiku cost far less: fine for run analysis.",
+    "anthropicCustom": "Other model",
+    "anthropicCustomPlaceholder": "Id, e.g. claude-sonnet-5-5",
+    "anthropicCustomSave": "Use",
+    "anthropicCustomHelp": "Only ids starting with “claude-”. Cost isn’t calculated for models outside the list."
   },
   "gemini": {
     "description": "Free within Google's limits. Choose the model above, for chat and for analysis.",
@@ -190,6 +197,35 @@
     "invalidModel": "Invalid model.",
     "modelSaveFailed": "Couldn't save the model. Try again.",
     "addKeyFirst": "Add the {provider} key first.",
-    "heatNotSaved": "Setting not saved."
+    "heatNotSaved": "Setting not saved.",
+    "anthropicMigration": "To use Anthropic, the database needs updating (migration 0034).",
+    "anthropicKeyInvalidFormat": "The Anthropic key doesn't look valid.",
+    "anthropicKeyUnauthorized": "Invalid Anthropic key.",
+    "anthropicVerifyFailed": "Couldn't verify the key with Anthropic. Try again."
+  },
+  "anthropic": {
+    "descriptionShort": "Claude straight from Anthropic, with your own key.",
+    "descriptionFull": "Claude (Opus, Sonnet, Haiku) straight from the Anthropic API, pay as you go. Choose the model above, for chat and for analysis.",
+    "migrationNeeded": "To turn it on, the database needs updating with migration 0034.",
+    "configured": "Configured · ••••{lastFour}",
+    "replace": "Replace",
+    "removeTitle": "Remove key",
+    "keyLabel": "Anthropic key",
+    "verifying": "Verifying…",
+    "verifySave": "Verify and save",
+    "cancel": "Cancel",
+    "justSaved": "Key saved. Now, above, choose Anthropic and a model for chat or analysis.",
+    "confirmRemove": {
+      "title": "Remove the Anthropic key?",
+      "description": "Chat and analysis will use another service with a configured key.",
+      "action": "Remove"
+    },
+    "help": {
+      "title": "How to get the key",
+      "step1": "Create an account on the Anthropic console and add some credit.",
+      "step2": "Under “API keys”, create a key and paste it here. Treat it like a password.",
+      "step3": "Above, under “Models”, choose Anthropic and the model for chat and for analysis.",
+      "open": "Open the Anthropic console"
+    }
   }
 }

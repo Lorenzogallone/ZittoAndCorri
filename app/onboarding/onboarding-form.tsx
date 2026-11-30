@@ -11,6 +11,7 @@ import { Segmented } from "@/components/ui/segmented";
 import { RunnerMark } from "@/components/runner-mark";
 import { LanguageSwitcher } from "@/components/language-switcher";
 import { cn } from "@/lib/utils";
+import { ANTHROPIC_MODELS, DEFAULT_ANTHROPIC_MODEL } from "@/lib/ai/anthropic-models";
 import { handleEnterKeyHint } from "@/lib/form-keys";
 import { DECIMAL_PATTERN, DURATION_PATTERN } from "@/lib/format";
 import { completeOnboarding, type OnboardingState } from "./actions";
@@ -31,7 +32,7 @@ type DistanceKey = (typeof DISTANCES)[number]["key"];
 const STEPS = 5;
 
 type GoalKind = "race" | "improve" | "none";
-type Provider = "gemini" | "openrouter";
+type Provider = "gemini" | "openrouter" | "anthropic";
 
 const GOAL_KINDS: GoalKind[] = ["race", "improve", "none"];
 
@@ -56,6 +57,7 @@ export function OnboardingForm({ modelSuggestions }: { modelSuggestions: ModelSu
   const [goalKind, setGoalKind] = useState<GoalKind>("none");
   const [provider, setProvider] = useState<Provider>("gemini");
   const [openRouterModel, setOpenRouterModel] = useState("");
+  const [anthropicModel, setAnthropicModel] = useState(DEFAULT_ANTHROPIC_MODEL);
   const [after, setAfter] = useState<"home" | "links">("home");
   const [state, action, pending] = useActionState(completeOnboarding, initialState);
   // Distance stays a single value in km in the `distance_km` field: the
@@ -221,7 +223,7 @@ export function OnboardingForm({ modelSuggestions }: { modelSuggestions: ModelSu
           ariaLabel={t("ai.serviceLabel")}
           value={provider}
           onChange={setProvider}
-          options={[{ key: "gemini", label: "Gemini" }, { key: "openrouter", label: "OpenRouter" }]}
+          options={[{ key: "gemini", label: "Gemini" }, { key: "openrouter", label: "OpenRouter" }, { key: "anthropic", label: "Anthropic" }]}
         />
 
         <div className={provider === "gemini" ? "space-y-4" : "hidden"}>
@@ -260,6 +262,37 @@ export function OnboardingForm({ modelSuggestions }: { modelSuggestions: ModelSu
             <Input id="openrouter_model" name="openrouter_model" type="text" autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} enterKeyHint="done" value={openRouterModel} onChange={(event) => setOpenRouterModel(event.target.value)} placeholder={t("ai.modelPlaceholder")} />
           </div>
           <a href="https://openrouter.ai/keys" target="_blank" rel="noreferrer" className="inline-block text-sm font-medium text-primary">{t("ai.openrouterLink")}</a>
+        </div>
+        <div className={provider === "anthropic" ? "space-y-4" : "hidden"}>
+          <p className="text-caption text-muted-foreground">{t("ai.anthropicHint")}</p>
+          <div className="space-y-2"><Label htmlFor="anthropic_key">{t("ai.anthropicKey")}</Label><Input id="anthropic_key" name="anthropic_key" type="password" autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} enterKeyHint="next" placeholder="sk-ant-…" /></div>
+          <div className="space-y-2">
+            <Label htmlFor="anthropic_model">{t("ai.model")}</Label>
+            <div role="group" aria-label={t("ai.suggestedModels")} className="space-y-2">
+              {ANTHROPIC_MODELS.map((model) => {
+                const selected = anthropicModel === model.id;
+                return (
+                  <button
+                    key={model.id}
+                    type="button"
+                    aria-pressed={selected}
+                    onClick={() => setAnthropicModel(model.id)}
+                    className={cn(
+                      "pressable block w-full rounded-xl px-3 py-2 text-left text-caption",
+                      selected ? "bg-primary text-primary-foreground shadow-sm shadow-primary/20" : "bg-muted text-foreground",
+                    )}
+                  >
+                    <span className="block font-semibold">{model.label}</span>
+                    <span className={cn("block", selected ? "text-primary-foreground/80" : "text-muted-foreground")}>
+                      {`$${model.input} / $${model.output} ${t("ai.perMillion")}`}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+            <Input id="anthropic_model" name="anthropic_model" type="text" autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false} enterKeyHint="done" value={anthropicModel} onChange={(event) => setAnthropicModel(event.target.value)} placeholder={t("ai.anthropicModelPlaceholder")} />
+          </div>
+          <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noreferrer" className="inline-block text-sm font-medium text-primary">{t("ai.anthropicLink")}</a>
         </div>
         <p className="text-caption text-muted-foreground">{t("ai.later")}</p>
       </div>

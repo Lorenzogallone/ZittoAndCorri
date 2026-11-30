@@ -3,7 +3,7 @@
 // by both the server (calculation and saving) and the interface.
 
 export interface AiUsage {
-  provider: "gemini" | "openrouter";
+  provider: "gemini" | "openrouter" | "anthropic";
   model: string;
   input_tokens: number;
   output_tokens: number;
@@ -29,6 +29,8 @@ export interface TokenPrice {
   input: number;
   output: number;
   cached?: number;
+  /** Cache write, dollars per million (Anthropic: 1.25x the input). */
+  cacheWrite?: number;
 }
 
 const count = (value: unknown) => (typeof value === "number" && Number.isFinite(value) && value > 0 ? Math.round(value) : 0);
@@ -110,6 +112,40 @@ export function openRouterUsage(
   };
 }
 
+/**
+ * Anthropic usage. Careful: `input_tokens` of the API EXCLUDES cache reads and
+ * cache writes (it is only the uncached remainder), while `AiUsage.input_tokens`
+ * includes them (like Gemini and OpenRouter). Total prompt = the sum of the three.
+ * Cost from the price list: fresh input, cache read (cheap), cache write (1.25x), output.
+ * Reasoning is billed as output and not reported separately.
+ */
+export function anthropicUsage(
+  model: string,
+  usage: { input_tokens?: number; output_tokens?: number; cache_read_input_tokens?: number | null; cache_creation_input_tokens?: number | null } | null | undefined,
+  price: TokenPrice | null,
+): AiUsage {
+  const fresh = count(usage?.input_tokens);
+  const cached = count(usage?.cache_read_input_tokens);
+  const written = count(usage?.cache_creation_input_tokens);
+  const output = count(usage?.output_tokens);
+  const inputCost = price && usage
+    ? (fresh * price.input + cached * (price.cached ?? price.input) + written * (price.cacheWrite ?? price.input)) / 1_000_000
+    : null;
+  const outputCost = price && usage ? (output * price.output) / 1_000_000 : null;
+  return {
+    provider: "anthropic",
+    model,
+    input_tokens: fresh + cached + written,
+    output_tokens: output,
+    ...(cached ? { cached_tokens: cached } : {}),
+    ...(written ? { cache_write_tokens: written } : {}),
+    cost_usd: inputCost !== null && outputCost !== null ? inputCost + outputCost : null,
+    input_cost_usd: inputCost,
+    output_cost_usd: outputCost,
+    estimated: true,
+  };
+}
+
 const addAll = (values: Array<number | null | undefined>) =>
   values.some((value) => value == null) ? null : values.reduce<number>((sum, value) => sum + value!, 0);
 
@@ -143,7 +179,7 @@ export function sumUsage(items: Array<AiUsage | null | undefined>): AiUsage | nu
 export function readUsage(raw: unknown): AiUsage | null {
   if (!raw || typeof raw !== "object") return null;
   const value = raw as Record<string, unknown>;
-  if ((value.provider !== "gemini" && value.provider !== "openrouter") || typeof value.model !== "string") return null;
+  if ((value.provider !== "gemini" && value.provider !== "openrouter" && value.provider !== "anthropic") || typeof value.model !== "string") return null;
   const usd = (key: string) => (typeof value[key] === "number" && Number.isFinite(value[key]) ? (value[key] as number) : null);
   return {
     provider: value.provider,

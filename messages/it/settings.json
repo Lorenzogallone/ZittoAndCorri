@@ -92,13 +92,20 @@
     "priceLine": "Listino {input} / {output} per M token, gratis entro i limiti di Google",
     "chooseModel": "Scegli un modello",
     "pickerTitle": "Modello per {task}",
-    "noKeys": "Aggiungi qui sotto una chiave Gemini o OpenRouter, poi scegli quale modello usare per la chat e quale per le analisi.",
+    "noKeys": "Aggiungi qui sotto una chiave Gemini, OpenRouter o Anthropic, poi scegli quale modello usare per la chat e quale per le analisi.",
     "migrationNeeded": "Per scegliere un modello per la chat e uno per le analisi serve aggiornare il database (migrazione 0024).",
     "month": {
       "title": "Spesa di questo mese",
       "summary": "Chat {chat} · Analisi {analysis} · {calls, plural, one {# chiamata} other {# chiamate}}.",
       "summaryEstimated": "Chat {chat} · Analisi {analysis} · {calls, plural, one {# chiamata} other {# chiamate}}. I costi di Gemini sono stimati a listino: con il piano gratuito non paghi nulla."
-    }
+    },
+    "anthropicModelFor": "Modello Anthropic per {task}",
+    "anthropicPriceLine": "Listino {input} / {output} per M token",
+    "anthropicHint": "Opus è il più capace e il più caro. Sonnet e Haiku costano molto meno: vanno bene per le analisi delle corse.",
+    "anthropicCustom": "Altro modello",
+    "anthropicCustomPlaceholder": "Id, es. claude-sonnet-5-5",
+    "anthropicCustomSave": "Usa",
+    "anthropicCustomHelp": "Solo id che iniziano con “claude-”. Il costo non è calcolato per i modelli fuori elenco."
   },
   "gemini": {
     "description": "Gratis entro i limiti di Google. Il modello si sceglie sopra, per la chat e per le analisi.",
@@ -190,6 +197,35 @@
     "invalidModel": "Modello non valido.",
     "modelSaveFailed": "Impossibile salvare il modello. Riprova.",
     "addKeyFirst": "Aggiungi prima la chiave {provider}.",
-    "heatNotSaved": "Impostazione non salvata."
+    "heatNotSaved": "Impostazione non salvata.",
+    "anthropicMigration": "Per usare Anthropic serve aggiornare il database (migrazione 0034).",
+    "anthropicKeyInvalidFormat": "La chiave Anthropic non sembra valida.",
+    "anthropicKeyUnauthorized": "Chiave Anthropic non valida.",
+    "anthropicVerifyFailed": "Non riesco a verificare la chiave con Anthropic. Riprova."
+  },
+  "anthropic": {
+    "descriptionShort": "Claude direttamente da Anthropic, con la tua chiave.",
+    "descriptionFull": "Claude (Opus, Sonnet, Haiku) direttamente dalle API di Anthropic, a consumo. Il modello si sceglie sopra, per la chat e per le analisi.",
+    "migrationNeeded": "Per attivarla serve aggiornare il database con la migrazione 0034.",
+    "configured": "Configurata · ••••{lastFour}",
+    "replace": "Sostituisci",
+    "removeTitle": "Rimuovi chiave",
+    "keyLabel": "Chiave Anthropic",
+    "verifying": "Verifico…",
+    "verifySave": "Verifica e salva",
+    "cancel": "Annulla",
+    "justSaved": "Chiave salvata. Ora scegli Anthropic e un modello per la chat o per le analisi, qui sopra.",
+    "confirmRemove": {
+      "title": "Rimuovere la chiave Anthropic?",
+      "description": "Chat e analisi useranno un altro servizio con la chiave configurata.",
+      "action": "Rimuovi"
+    },
+    "help": {
+      "title": "Come ottenere la chiave",
+      "step1": "Crea un account sulla console Anthropic e aggiungi un po' di credito.",
+      "step2": "Da “API keys” crea una chiave e incollala qui. Trattala come una password.",
+      "step3": "Sopra, in “Modelli”, scegli Anthropic e il modello per la chat e per le analisi.",
+      "open": "Apri la console Anthropic"
+    }
   }
 }

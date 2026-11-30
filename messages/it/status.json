@@ -50,7 +50,16 @@
     "invalidResponse": "Il coach ha dato una risposta non leggibile, anche al secondo tentativo. Riprova.",
     "geminiTimeout": "L'AI ci sta mettendo troppo e la richiesta è scaduta. Riprova tra poco.",
     "geminiQuota": "Quota del modello Gemini esaurita. Scegli un altro modello nelle impostazioni oppure attendi il ripristino.",
-    "failed": "Richiesta AI non riuscita. Riprova tra poco."
+    "failed": "Richiesta AI non riuscita. Riprova tra poco.",
+    "anthropicInvalidKey": "Chiave Anthropic non valida: controllala nelle impostazioni.",
+    "anthropicNoCredit": "Credito Anthropic esaurito: ricarica il credito dalla console Anthropic o passa a un altro servizio.",
+    "anthropicRateLimit": "Troppe richieste ad Anthropic: riprova tra poco o scegli un modello più leggero.",
+    "anthropicOverloaded": "Anthropic è sovraccarica in questo momento. Riprova tra poco.",
+    "anthropicModelUnavailable": "Modello Anthropic non disponibile per la tua chiave: scegline un altro nelle impostazioni.",
+    "anthropicRefusal": "Il modello ha rifiutato di rispondere a questa richiesta. Riformula il messaggio o prova un altro modello.",
+    "anthropicTimeout": "Il modello ci ha messo troppo a rispondere. Riprova, oppure scegli un modello più veloce (Sonnet o Haiku).",
+    "anthropicBadFormat": "Anthropic non ha accettato la richiesta, nemmeno al secondo tentativo. Riprova o scegli un altro modello.",
+    "anthropicFailed": "Richiesta ad Anthropic non riuscita. Riprova tra poco."
   },
   "intervals": {
     "source": {

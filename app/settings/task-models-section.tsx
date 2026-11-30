@@ -4,9 +4,11 @@ import { useState } from "react";
 import { ChevronRight } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import type { Locale } from "@/i18n/config";
+import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { OpenRouterModelPicker } from "@/components/openrouter-model-picker";
 import { cn } from "@/lib/utils";
+import { ANTHROPIC_MODELS, DEFAULT_ANTHROPIC_MODEL, anthropicPrice, isAnthropicModelId, isCuratedAnthropicModel } from "@/lib/ai/anthropic-models";
 import { DEFAULT_GEMINI_MODEL, GEMINI_MODELS, geminiPrice, isGeminiModelId } from "@/lib/ai/models";
 import { modelTitle, priceLabel, providerOf, type OpenRouterModel } from "@/lib/ai/openrouter-models";
 import { AI_TASKS, type AiProvider, type AiTask } from "@/lib/ai/routing";
@@ -18,9 +20,10 @@ export interface TaskRouteView {
   provider: AiProvider;
   gemini: string | null;
   openrouter: string | null;
+  anthropic: string | null;
 }
 
-const NAMES: Record<AiProvider, string> = { gemini: "Gemini", openrouter: "OpenRouter" };
+const NAMES: Record<AiProvider, string> = { gemini: "Gemini", openrouter: "OpenRouter", anthropic: "Anthropic" };
 
 const usd = (value: number) => `$${String(+value.toFixed(2)).replace(".", ",")}`;
 
@@ -33,7 +36,7 @@ function TaskRow({
 }: {
   task: AiTask;
   initial: TaskRouteView;
-  keys: { gemini: boolean; openrouter: boolean };
+  keys: { gemini: boolean; openrouter: boolean; anthropic: boolean };
   models: OpenRouterModel[];
   disabled: boolean;
 }) {
@@ -45,11 +48,17 @@ function TaskRow({
   const [pending, setPending] = useState(false);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [customModel, setCustomModel] = useState("");
   const taskTitle = t(`tasks.${task}.title`);
   const taskName = taskTitle.toLowerCase();
   const geminiPriceLine = (model: string) => {
     const price = geminiPrice(model);
     return price ? t("priceLine", { input: usd(price.input), output: usd(price.output) }) : null;
+  };
+  const anthropicModel = route.anthropic ?? DEFAULT_ANTHROPIC_MODEL;
+  const anthropicPriceLine = (model: string) => {
+    const price = anthropicPrice(model);
+    return price ? t("anthropicPriceLine", { input: usd(price.input), output: usd(price.output) }) : null;
   };
   const routerModel = route.openrouter ? models.find((m) => m.id === route.openrouter) : undefined;
 
@@ -71,7 +80,7 @@ function TaskRow({
     if (provider === route.provider || pending) return;
     // OpenRouter senza modello: prima si sceglie dall'elenco, poi si salva.
     if (provider === "openrouter" && !route.openrouter) return setPickerOpen(true);
-    void save(provider, provider === "gemini" ? route.gemini ?? DEFAULT_GEMINI_MODEL : route.openrouter!);
+    void save(provider, provider === "gemini" ? route.gemini ?? DEFAULT_GEMINI_MODEL : provider === "anthropic" ? anthropicModel : route.openrouter!);
   }
 
   return (
@@ -82,8 +91,8 @@ function TaskRow({
       </div>
       <p className="-mt-2 text-xs text-muted-foreground">{t(`tasks.${task}.hint`)}</p>
 
-      <div className="grid grid-cols-2 rounded-xl bg-muted p-1 text-sm font-medium" role="radiogroup" aria-label={t("providerFor", { task: taskName })}>
-        {(["gemini", "openrouter"] as const).map((provider) => (
+      <div className="grid grid-cols-3 rounded-xl bg-muted p-1 text-sm font-medium" role="radiogroup" aria-label={t("providerFor", { task: taskName })}>
+        {(["gemini", "openrouter", "anthropic"] as const).map((provider) => (
           <button
             key={provider}
             type="button"
@@ -119,6 +128,50 @@ function TaskRow({
             </SelectContent>
           </Select>
           <p className="text-xs text-muted-foreground">{geminiPriceLine(route.gemini ?? DEFAULT_GEMINI_MODEL)}</p>
+        </div>
+      ) : route.provider === "anthropic" ? (
+        <div className="space-y-2">
+          <Select
+            value={anthropicModel}
+            onValueChange={(value) => value !== route.anthropic && void save("anthropic", value)}
+            disabled={disabled || pending || !keys.anthropic}
+          >
+            <SelectTrigger className="w-full" aria-label={t("anthropicModelFor", { task: taskName })}>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent position="popper" align="start">
+              {ANTHROPIC_MODELS.map((model) => (
+                <SelectItem key={model.id} value={model.id}>{model.label}</SelectItem>
+              ))}
+              {!isCuratedAnthropicModel(anthropicModel) && <SelectItem value={anthropicModel}>{anthropicModel}</SelectItem>}
+            </SelectContent>
+          </Select>
+          <p className="text-xs text-muted-foreground">{anthropicPriceLine(anthropicModel) ?? t("anthropicCustomHelp")}</p>
+          <p className="text-xs text-muted-foreground">{t("anthropicHint")}</p>
+          <div className="flex gap-2">
+            <Input
+              type="text"
+              autoComplete="off"
+              autoCapitalize="none"
+              autoCorrect="off"
+              spellCheck={false}
+              enterKeyHint="done"
+              aria-label={t("anthropicCustom")}
+              placeholder={t("anthropicCustomPlaceholder")}
+              disabled={disabled || pending || !keys.anthropic}
+              value={customModel}
+              onChange={(event) => setCustomModel(event.target.value)}
+              onKeyDown={(event) => { if (event.key === "Enter" && isAnthropicModelId(customModel.trim())) { void save("anthropic", customModel.trim()); setCustomModel(""); } }}
+            />
+            <button
+              type="button"
+              disabled={disabled || pending || !keys.anthropic || !isAnthropicModelId(customModel.trim())}
+              onClick={() => { void save("anthropic", customModel.trim()); setCustomModel(""); }}
+              className="shrink-0 rounded-xl bg-muted px-4 text-sm font-medium disabled:opacity-50"
+            >
+              {t("anthropicCustomSave")}
+            </button>
+          </div>
         </div>
       ) : (
         <button
@@ -160,13 +213,13 @@ export function TaskModelsSection({
   month,
 }: {
   perTask: boolean;
-  keys: { gemini: boolean; openrouter: boolean };
+  keys: { gemini: boolean; openrouter: boolean; anthropic: boolean };
   tasks: Record<AiTask, TaskRouteView>;
   models: OpenRouterModel[];
   month: UsageSummary | null;
 }) {
   const t = useTranslations("settings.models");
-  if (!keys.gemini && !keys.openrouter) {
+  if (!keys.gemini && !keys.openrouter && !keys.anthropic) {
     return <p className="py-4 text-sm text-muted-foreground">{t("noKeys")}</p>;
   }
   return (

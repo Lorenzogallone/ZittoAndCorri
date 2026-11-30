@@ -1,4 +1,4 @@
-// Single entry point for the coach's structured output: Gemini or OpenRouter depending on
+// Single entry point for the coach's structured output: Gemini, OpenRouter or Anthropic depending on
 // the task (lib/ai/credentials.ts → getAiConfig). Every call returns
 // tokens and cost and ends up in the month total (ai_usage_events, migration 0024).
 import "server-only";
@@ -6,6 +6,8 @@ import "server-only";
 import type { Schema } from "@google/genai";
 import { geminiErrorKey, generateStructured as generateGemini } from "@/lib/ai/gemini";
 import { generateOpenRouter, OpenRouterError } from "@/lib/ai/openrouter";
+import { generateAnthropic } from "@/lib/ai/anthropic";
+import { anthropicErrorKey } from "@/lib/ai/anthropic-errors";
 import type { AiConfig } from "@/lib/ai/credentials";
 import { sumUsage, type AiUsage } from "@/lib/ai/usage";
 import { InvalidAiResponseError, isInvalidResponse, shouldRetryAi, withAiRetry } from "@/lib/ai/retry";
@@ -54,7 +56,9 @@ export async function generateAi<T>(
   const result = await withAiRetry(async () => {
     const reply = config.provider === "openrouter"
       ? await generateOpenRouter<unknown>(prompt, schema, { apiKey: config.apiKey, model: config.model, deadlineAt })
-      : await generateGemini<unknown>(prompt, schema, { apiKey: config.apiKey, model: config.model, deadlineAt });
+      : config.provider === "anthropic"
+        ? await generateAnthropic<unknown>(prompt, schema, { apiKey: config.apiKey, model: config.model, deadlineAt })
+        : await generateGemini<unknown>(prompt, schema, { apiKey: config.apiKey, model: config.model, deadlineAt });
     let data: T;
     try {
       data = options.parse ? options.parse(reply.data) : (reply.data as T);
@@ -69,8 +73,8 @@ export async function generateAi<T>(
   }, {
     maxAttempts: options.maxAttempts,
     deadlineAt,
-    // OpenRouter already retries network errors, 5xx and 429 by itself: here only invalid responses.
-    retryable: config.provider === "openrouter" ? isInvalidResponse : shouldRetryAi,
+    // OpenRouter and the Anthropic SDK already retry network errors, 5xx and 429 by themselves: here only invalid responses.
+    retryable: config.provider === "gemini" ? shouldRetryAi : isInvalidResponse,
     onFailure: async (error, attempt) => {
       const usage = failedUsage(error);
       if (usage) spent.push(usage);
@@ -139,6 +143,8 @@ export function aiErrorKey(error: unknown): string {
     if (error.status === 504) return "openrouterTimeout";
     return "openrouterFailed";
   }
+  const anthropic = anthropicErrorKey(error);
+  if (anthropic) return anthropic;
   if (isInvalidResponse(error)) return "invalidResponse";
   return geminiErrorKey(error);
 }

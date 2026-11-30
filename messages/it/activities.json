@@ -149,7 +149,7 @@
     "title": "Il commento del coach",
     "missingResult": "Risultato valutazione mancante",
     "cost": "Costo dell'analisi",
-    "addKey": "Aggiungi una chiave Gemini o OpenRouter per ricevere il commento",
+    "addKey": "Aggiungi una chiave Gemini, OpenRouter o Anthropic per ricevere il commento",
     "quotaHint": "Attendi il ripristino del limite gratuito prima di riprovare.",
     "addNote": "Aggiungi una nota e rivaluta",
     "notesLabel": "Come è andata?",

@@ -13,6 +13,7 @@ import { ThemeSettings } from "./theme-settings";
 import { NotificationsSection } from "./notifications-section";
 import { GeminiKeySection } from "./gemini-key-section";
 import { OpenRouterSection } from "./openrouter-section";
+import { AnthropicSection } from "./anthropic-section";
 import { TaskModelsSection, type TaskRouteView } from "./task-models-section";
 import type { OpenRouterModel } from "@/lib/ai/openrouter-models";
 import type { AiTask } from "@/lib/ai/routing";
@@ -40,11 +41,13 @@ export interface SettingsViewProps {
   /** undefined = database senza migrazione 0025. */
   intervals: IntervalsConnectionView | null | undefined;
   /** Modelli per compito (migrazione 0024: perTask). */
-  aiTasks: { perTask: boolean; keys: { gemini: boolean; openrouter: boolean }; tasks: Record<AiTask, TaskRouteView> };
+  aiTasks: { perTask: boolean; keys: { gemini: boolean; openrouter: boolean; anthropic: boolean }; tasks: Record<AiTask, TaskRouteView> };
   /** Spesa AI del mese; null senza la migrazione 0024. */
   aiMonth: UsageSummary | null;
   /** undefined = database senza migrazione 0023. */
   openrouter: { lastFour: string } | null | undefined;
+  /** undefined = database senza migrazione 0034. */
+  anthropic: { lastFour: string } | null | undefined;
   openRouterModels: OpenRouterModel[];
 }
 
@@ -97,6 +100,9 @@ export async function SettingsView(props: SettingsViewProps) {
           </SettingsGroup>
           <SettingsGroup title="OpenRouter">
             <OpenRouterSection initial={props.openrouter} />
+          </SettingsGroup>
+          <SettingsGroup title="Anthropic">
+            <AnthropicSection initial={props.anthropic} />
           </SettingsGroup>
           <SettingsGroup title={t("groups.coachMemory")}>
             <CoachMemorySection memories={props.memories} />

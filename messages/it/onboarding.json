@@ -50,7 +50,11 @@
     "perMillion": "per M token",
     "modelPlaceholder": "Oppure scrivi l'id, es. openai/gpt-5-mini",
     "openrouterLink": "Crea una chiave su OpenRouter ↗",
-    "later": "In seguito puoi cambiare servizio e scegliere modelli diversi per chat e analisi da Impostazioni → Coach."
+    "later": "In seguito puoi cambiare servizio e scegliere modelli diversi per chat e analisi da Impostazioni → Coach.",
+    "anthropicHint": "Claude direttamente da Anthropic, a consumo. Opus è il più capace; Sonnet e Haiku costano meno.",
+    "anthropicKey": "Chiave Anthropic",
+    "anthropicLink": "Crea una chiave nella console Anthropic ↗",
+    "anthropicModelPlaceholder": "Oppure scrivi l'id, es. claude-sonnet-5-5"
   },
   "watch": {
     "title": "Il tuo orologio",
@@ -88,6 +92,12 @@
     "openrouterInvalid": "La chiave OpenRouter non è valida. Puoi correggerla o lasciarla vuota.",
     "openrouterVerify": "Non riesco a verificare la chiave con OpenRouter. Riprova o lasciala vuota.",
     "openrouterMigration": "Per usare OpenRouter serve aggiornare il database (migrazione 0023). Puoi usare Gemini o saltare.",
-    "openrouterSave": "Impossibile salvare la chiave OpenRouter. Riprova o usa Gemini."
+    "openrouterSave": "Impossibile salvare la chiave OpenRouter. Riprova o usa Gemini.",
+    "anthropicKeyShort": "La chiave Anthropic non sembra valida.",
+    "anthropicModel": "Scegli un modello Anthropic, es. claude-opus-5-5.",
+    "anthropicInvalid": "La chiave Anthropic non è valida. Puoi correggerla o lasciarla vuota.",
+    "anthropicVerify": "Non riesco a verificare la chiave con Anthropic. Riprova o lasciala vuota.",
+    "anthropicMigration": "Per usare Anthropic serve aggiornare il database (migrazione 0034). Puoi usare Gemini o saltare.",
+    "anthropicSave": "Impossibile salvare la chiave Anthropic. Riprova o usa Gemini."
   }
 }

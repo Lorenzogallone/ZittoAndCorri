@@ -8,6 +8,7 @@ import { groupByProvider, modelTitle, priceLabel, providerOf, type OpenRouterMod
 const both: ProviderAvailability = {
   gemini: { configured: true, model: "gemini-3.5-flash-lite" },
   openrouter: { configured: true, model: null },
+  anthropic: { configured: false, model: null },
 };
 
 test("with no per-task choices the first chosen provider applies to everything", () => {
@@ -30,11 +31,11 @@ test("chat and analysis can use different providers and models", () => {
 });
 
 test("if the chosen provider's key is missing the other is used, and an invalid Gemini model falls back to the default", () => {
-  const route = { provider: "openrouter" as const, gemini: "gemini-9-ultra", openrouter: "openai/gpt-5-mini" };
-  const onlyGemini = { gemini: { configured: true, model: null }, openrouter: { configured: false, model: null } };
+  const route = { provider: "openrouter" as const, gemini: "gemini-9-ultra", openrouter: "openai/gpt-5-mini", anthropic: null };
+  const onlyGemini = { gemini: { configured: true, model: null }, openrouter: { configured: false, model: null }, anthropic: { configured: false, model: null } };
   assert.deepEqual(resolveTask(route, onlyGemini), { provider: "gemini", model: "gemini-3.5-flash-lite" });
   assert.equal(taskModel(route, "openrouter", onlyGemini), null);
-  assert.equal(resolveTask(route, { gemini: { configured: false, model: null }, openrouter: { configured: false, model: null } }), null);
+  assert.equal(resolveTask(route, { gemini: { configured: false, model: null }, openrouter: { configured: false, model: null }, anthropic: { configured: false, model: null } }), null);
   // The model saved with the OpenRouter key is the fallback for tasks with no choice.
   assert.equal(taskModel({ ...route, openrouter: null }, "openrouter", { ...both, openrouter: { configured: true, model: "deepseek/deepseek-v4" } }), "deepseek/deepseek-v4");
 });

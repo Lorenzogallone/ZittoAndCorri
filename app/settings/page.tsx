@@ -60,6 +60,7 @@ export default async function SettingsPage({
     provider: task.active ?? task.provider,
     gemini: task.gemini.model,
     openrouter: task.openrouter?.model ?? null,
+    anthropic: task.anthropic?.model ?? null,
   });
 
   const profile = profileRes.data;
@@ -106,11 +107,12 @@ export default async function SettingsPage({
       intervals={intervals}
       aiTasks={{
         perTask: aiStatus.perTask,
-        keys: { gemini: aiStatus.keys.gemini.configured, openrouter: !!aiStatus.keys.openrouter?.configured },
+        keys: { gemini: aiStatus.keys.gemini.configured, openrouter: !!aiStatus.keys.openrouter?.configured, anthropic: !!aiStatus.keys.anthropic?.configured },
         tasks: { chat: route(aiStatus.chat), analysis: route(aiStatus.analysis) },
       }}
       aiMonth={usageRes.error ? null : summarizeUsage(usageRes.data ?? [])}
       openrouter={aiStatus.keys.openrouter ? (aiStatus.keys.openrouter.lastFour ? { lastFour: aiStatus.keys.openrouter.lastFour } : null) : undefined}
+      anthropic={aiStatus.keys.anthropic ? (aiStatus.keys.anthropic.lastFour ? { lastFour: aiStatus.keys.anthropic.lastFour } : null) : undefined}
       openRouterModels={openRouterModels}
     />
   );

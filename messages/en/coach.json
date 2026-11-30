@@ -2,7 +2,7 @@
   "actions": {
     "emptyMessage": "Write a message for the coach.",
     "tooLong": "Your message is too long.",
-    "configureKey": "Set up an AI key (Gemini or OpenRouter) in settings.",
+    "configureKey": "Set up an AI key (Gemini, OpenRouter or Anthropic) in settings.",
     "saveFailed": "Couldn't save the message.",
     "notFound": "Message not found.",
     "alreadyReplied": "The coach has already replied to this message. Reload the chat.",
@@ -39,7 +39,7 @@
     "emptyTitle": "Tell me about your week",
     "emptyIntro": "I can adjust your plan for vacations, heat, hikes, fatigue or a heart rate that runs too high.",
     "reasoning": "Thinking through your context…",
-    "addKey": "Add a Gemini or OpenRouter key to chat with the coach",
+    "addKey": "Add a Gemini, OpenRouter or Anthropic key to chat with the coach",
     "writeLabel": "Write to the coach",
     "writePlaceholder": "E.g. I'm on vacation for 2 days…",
     "send": "Send",

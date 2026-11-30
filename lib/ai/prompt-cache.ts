@@ -5,6 +5,8 @@
 // one message and the next:
 // - Claude via OpenRouter: blocks with cache_control (5-minute cache,
 //   write 1.25x, read 0.1x or less of the input price);
+// - Claude on the Anthropic API: the same cache_control blocks, in `system` and in
+//   the first user message (anthropicBlocks);
 // - Gemini, OpenAI and the others: implicit prefix cache, no field.
 // Pure module (tests/coach-reliability.test.ts).
 
@@ -60,6 +62,36 @@ export function openRouterMessages(prompt: Prompt, preamble: string, model: stri
     { role: "system", content: [{ type: "text", text: system, cache_control: EPHEMERAL }] },
     { role: "user", content: user },
   ];
+}
+
+export type AnthropicTextBlock = { type: "text"; text: string; cache_control?: { type: "ephemeral" } };
+
+/**
+ * `system` and `messages` for the Anthropic API. The system block (preamble plus
+ * fixed instructions) and the stable context each end with a cache breakpoint
+ * (2 of the max 4): the render order is system → messages, so the prefix stays
+ * identical from one message to the next and only the variable tail is paid in
+ * full. `preamble` (JSON format instructions) must stay the same between
+ * requests, otherwise it breaks the cache. A prefix shorter than the model's
+ * minimum (512 tokens on the 5.x models) simply doesn't cache.
+ */
+export function anthropicBlocks(prompt: Prompt, preamble: string): {
+  system: AnthropicTextBlock[];
+  messages: Array<{ role: "user"; content: AnthropicTextBlock[] }>;
+} {
+  if (!isPromptParts(prompt)) {
+    return {
+      system: [{ type: "text", text: preamble }],
+      messages: [{ role: "user", content: [{ type: "text", text: prompt || "." }] }],
+    };
+  }
+  const user: AnthropicTextBlock[] = [];
+  if (prompt.stable) user.push({ type: "text", text: prompt.stable, cache_control: EPHEMERAL });
+  user.push({ type: "text", text: prompt.variable || "." });
+  return {
+    system: [{ type: "text", text: [preamble, prompt.system].filter(Boolean).join("\n\n"), cache_control: EPHEMERAL }],
+    messages: [{ role: "user", content: user }],
+  };
 }
 
 /** Context sections that change with every message (request time, chat). */

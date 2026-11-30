@@ -3,6 +3,7 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { normalizeGeminiModel, type GeminiModelId } from "@/lib/ai/models";
+import { normalizeAnthropicModel } from "@/lib/ai/anthropic-models";
 import { parseRouting, resolveTask, withRoute, type AiProvider, type AiRouting, type AiTask, type TaskRoute } from "@/lib/ai/routing";
 
 export interface GeminiConfig {
@@ -64,6 +65,7 @@ export type { AiProvider, AiTask } from "@/lib/ai/routing";
 export type AiConfig = (
   | { provider: "gemini"; model: GeminiModelId }
   | { provider: "openrouter"; model: string }
+  | { provider: "anthropic"; model: string }
 ) & {
   apiKey: string;
   /** To record the call's tokens and cost. */
@@ -89,13 +91,28 @@ export async function getOpenRouterConfig(userId: string): Promise<{ apiKey: str
   return { apiKey, model: metadataResult.data?.model ?? null };
 }
 
+/** Anthropic key and the model saved with it (migration 0034); null if missing or not migrated. */
+export async function getAnthropicConfig(userId: string): Promise<{ apiKey: string; model: string | null } | null> {
+  const admin = createAdminClient();
+  const [secretResult, metadataResult] = await Promise.all([
+    admin.rpc("admin_get_anthropic_credential", { p_user_id: userId }),
+    admin.from("user_anthropic_credentials").select("model").eq("user_id", userId).maybeSingle<{ model: string | null }>(),
+  ]);
+  if (notMigrated(secretResult.error) || notMigrated(metadataResult.error)) return null;
+  if (secretResult.error) throw secretResult.error;
+  if (metadataResult.error) throw metadataResult.error;
+  const apiKey = secretResult.data;
+  if (typeof apiKey !== "string" || !apiKey.trim()) return null;
+  return { apiKey, model: metadataResult.data?.model ?? null };
+}
+
 /**
  * Chat and analysis provider and model (`profiles.ai_routing`). `stored` is
  * false if the database does not have migration 0024 yet: then the previously
  * chosen provider (`ai_provider`) applies to everything.
  */
 export async function loadAiRouting(client: SupabaseClient, userId: string): Promise<{ routing: AiRouting; stored: boolean }> {
-  const legacy = (value: string | null | undefined): AiProvider => (value === "openrouter" ? "openrouter" : "gemini");
+  const legacy = (value: string | null | undefined): AiProvider => (value === "openrouter" || value === "anthropic" ? value : "gemini");
   const full = await client.from("profiles").select("ai_provider, ai_routing").eq("id", userId).maybeSingle<{ ai_provider: string | null; ai_routing: unknown }>();
   if (!full.error) return { routing: parseRouting(full.data?.ai_routing, legacy(full.data?.ai_provider)), stored: true };
   if (!notMigrated(full.error)) throw full.error;
@@ -110,19 +127,21 @@ export async function loadAiRouting(client: SupabaseClient, userId: string): Pro
  */
 export async function getAiConfig(userId: string, task: AiTask): Promise<AiConfig | null> {
   const admin = createAdminClient();
-  const [{ routing }, gemini, openrouter] = await Promise.all([
+  const [{ routing }, gemini, openrouter, anthropic] = await Promise.all([
     loadAiRouting(admin, userId),
     getGeminiConfig(userId),
     getOpenRouterConfig(userId),
+    getAnthropicConfig(userId),
   ]);
   const resolved = resolveTask(routing[task], {
     gemini: { configured: !!gemini, model: gemini?.model ?? null },
     openrouter: { configured: !!openrouter, model: openrouter?.model ?? null },
+    anthropic: { configured: !!anthropic, model: anthropic?.model ?? null },
   });
   if (!resolved) return null;
-  return resolved.provider === "gemini"
-    ? { provider: "gemini", model: normalizeGeminiModel(resolved.model), apiKey: gemini!.apiKey, userId, task }
-    : { provider: "openrouter", model: resolved.model, apiKey: openrouter!.apiKey, userId, task };
+  if (resolved.provider === "gemini") return { provider: "gemini", model: normalizeGeminiModel(resolved.model), apiKey: gemini!.apiKey, userId, task };
+  if (resolved.provider === "anthropic") return { provider: "anthropic", model: normalizeAnthropicModel(resolved.model), apiKey: anthropic!.apiKey, userId, task };
+  return { provider: "openrouter", model: resolved.model, apiKey: openrouter!.apiKey, userId, task };
 }
 
 export async function storeOpenRouterApiKey(userId: string, apiKey: string, model: string | null = null): Promise<void> {
@@ -142,6 +161,24 @@ export async function storeOpenRouterApiKey(userId: string, apiKey: string, mode
 export async function removeOpenRouterApiKey(userId: string): Promise<void> {
   const admin = createAdminClient();
   const { error } = await admin.rpc("admin_delete_openrouter_credential", { p_user_id: userId });
+  if (error) throw error;
+}
+
+export async function storeAnthropicApiKey(userId: string, apiKey: string, model: string | null = null): Promise<void> {
+  const admin = createAdminClient();
+  const { error } = await admin.rpc("admin_set_anthropic_credential", {
+    p_user_id: userId,
+    p_secret: apiKey,
+    p_last_four: apiKey.slice(-4),
+    // Null keeps the already saved model (settings choose it per task).
+    p_model: model,
+  });
+  if (error) throw error;
+}
+
+export async function removeAnthropicApiKey(userId: string): Promise<void> {
+  const admin = createAdminClient();
+  const { error } = await admin.rpc("admin_delete_anthropic_credential", { p_user_id: userId });
   if (error) throw error;
 }
 
