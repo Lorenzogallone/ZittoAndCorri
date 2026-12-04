@@ -76,6 +76,8 @@
     "generating": "Generazione…",
     "generate": "Genera codice di collegamento",
     "generateNew": "Genera un nuovo codice",
+    "reconnect": "Ricollega l'orologio",
+    "reconnectHint": "Serve se reinstalli l'app sull'orologio: genera un codice nuovo, il collegamento si aggiorna e lo storico resta.",
     "codeUnavailable": "Codice non disponibile.",
     "confirm": {
       "disable": {

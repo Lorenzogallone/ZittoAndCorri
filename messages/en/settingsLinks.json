@@ -76,6 +76,8 @@
     "generating": "Generating…",
     "generate": "Generate connection code",
     "generateNew": "Generate a new code",
+    "reconnect": "Reconnect the watch",
+    "reconnectHint": "Use it after reinstalling the app on the watch: it creates a new code, the connection is updated and your history stays.",
     "codeUnavailable": "Code unavailable.",
     "confirm": {
       "disable": {

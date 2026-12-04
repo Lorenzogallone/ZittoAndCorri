@@ -109,6 +109,21 @@ export function ZeppIntegrationSection({ initialConnection }: Props) {
     });
   };
 
+  const codeBox = code ? (
+    <div className="rounded-xl border border-primary/25 bg-primary/5 p-4 text-center">
+      <p className="text-xs text-muted-foreground">{t("codeTitle")}</p>
+      <button type="button" onClick={copy} className="mt-2 font-mono text-3xl font-bold tracking-[0.3em] text-primary">
+        {code}
+      </button>
+      <p className="mt-2 text-xs text-muted-foreground">
+        {copied ? t("copied") : expiresAt ? t("validUntil", { time: new Date(expiresAt).toLocaleTimeString(intlLocale(locale), { hour: "2-digit", minute: "2-digit" }) }) : t("validFallback")}
+      </p>
+      <p className="mt-1 text-xs font-medium text-primary/80">
+        {t("codeHint")}
+      </p>
+    </div>
+  ) : null;
+
   return (
     <IntegrationCard
       id="zepp-os-integration"
@@ -131,26 +146,21 @@ export function ZeppIntegrationSection({ initialConnection }: Props) {
               {stale && ` · ${t("staleNote")}`}
             </p>
             {connection.last_error && <p className="text-xs text-destructive">{t("lastError", { error: connection.last_error })}</p>}
+            {codeBox ?? (
+              <div className="space-y-1.5">
+                <Button type="button" variant="outline" size="sm" className="w-full" disabled={pending} onClick={generate}>
+                  <Link2 size={14} /> {pending ? t("generating") : t("reconnect")}
+                </Button>
+                <p className="text-xs text-muted-foreground">{t("reconnectHint")}</p>
+              </div>
+            )}
             <Button type="button" variant="ghost" size="sm" className="-ml-3 text-destructive hover:text-destructive" disabled={pending} onClick={remove}>
               <Trash2 size={14} /> {t("disconnectAndDelete")}
             </Button>
           </div>
         ) : (
           <div className="space-y-4">
-            {code ? (
-              <div className="rounded-xl border border-primary/25 bg-primary/5 p-4 text-center">
-                <p className="text-xs text-muted-foreground">{t("codeTitle")}</p>
-                <button type="button" onClick={copy} className="mt-2 font-mono text-3xl font-bold tracking-[0.3em] text-primary">
-                  {code}
-                </button>
-                <p className="mt-2 text-xs text-muted-foreground">
-                  {copied ? t("copied") : expiresAt ? t("validUntil", { time: new Date(expiresAt).toLocaleTimeString(intlLocale(locale), { hour: "2-digit", minute: "2-digit" }) }) : t("validFallback")}
-                </p>
-                <p className="mt-1 text-xs font-medium text-primary/80">
-                  {t("codeHint")}
-                </p>
-              </div>
-            ) : (
+            {codeBox ?? (
               <Button type="button" className="w-full" disabled={pending} onClick={generate}>
                 <Link2 size={16} /> {pending ? t("generating") : t("generate")}
               </Button>
