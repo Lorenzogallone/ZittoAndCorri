@@ -15,17 +15,17 @@ const COLORS = {
 }
 
 const READINESS_LABELS = {
-  intense: "intense",
-  ready: "ready",
-  moderate: "moderate",
-  recovery: "recovery",
-  rest: "rest",
+  intense: "spingi",
+  ready: "pronto",
+  moderate: "moderato",
+  recovery: "recupero",
+  rest: "riposo",
 }
 
 const STEP_PREFIX = {
-  warmup: "warm",
+  warmup: "risc",
   recovery: "rec",
-  cooldown: "cool",
+  cooldown: "defat",
 }
 
 function pad(value) {
@@ -43,7 +43,7 @@ function clock(seconds) {
 function distance(meters) {
   const value = Number(meters) || 0
   if (value >= 1000 && value % 1000 === 0) return `${value / 1000} km`
-  if (value >= 1000) return `${(value / 1000).toFixed(1)} km`
+  if (value >= 1000) return `${(value / 1000).toFixed(1).replace(".", ",")} km`
   return `${Math.round(value)} m`
 }
 
@@ -82,15 +82,15 @@ function todayWorkout(plan) {
 
 function timeLabel(iso) {
   const date = iso ? new Date(iso) : null
-  if (!date || Number.isNaN(date.getTime())) return "never"
+  if (!date || Number.isNaN(date.getTime())) return "mai"
   const value = `${pad(date.getHours())}:${pad(date.getMinutes())}`
   return localDate(date) === localDate() ? value : `${pad(date.getDate())}/${pad(date.getMonth() + 1)} ${value}`
 }
 
 function readinessText(readiness) {
-  if (!readiness || readiness.score == null) return "Readiness —"
+  if (!readiness || readiness.score == null) return "Prontezza —"
   const label = READINESS_LABELS[readiness.status]
-  return `Readiness ${Math.round(Number(readiness.score))}${label ? ` · ${label}` : ""}`
+  return `Prontezza ${Math.round(Number(readiness.score))}${label ? ` · ${label}` : ""}`
 }
 
 function readView() {
@@ -98,12 +98,12 @@ function readView() {
   const workout = todayWorkout(plan)
   const last = getLastResult()
   return {
-    title: workout?.title || (plan ? "Rest" : "No plan"),
+    title: workout?.title || (plan ? "Riposo" : "Nessun piano"),
     steps: workout
       ? stepsSummary(workout) || workout.description || ""
-      : plan ? "No workout scheduled" : "Open the app to download the plan",
+      : plan ? "Nessuna seduta in programma" : "Apri l'app per scaricare il piano",
     readiness: readinessText(last?.readiness),
-    footer: `Sync ${timeLabel(last?.at)} · queued ${getPendingSyncs().length}`,
+    footer: `Inviato ${timeLabel(last?.at)} · in attesa ${getPendingSyncs().length}`,
   }
 }
 
@@ -127,7 +127,7 @@ SecondaryWidget({
       })
       refs.label = createWidget(widget.TEXT, {
         x: px(113), y: px(52), w: px(240), h: px(44),
-        text: "Today", text_size: px(30), color: COLORS.title,
+        text: "Oggi", text_size: px(30), color: COLORS.title,
         align_h: align.CENTER_H, align_v: align.CENTER_V,
       })
       refs.title = createWidget(widget.TEXT, {

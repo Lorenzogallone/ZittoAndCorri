@@ -1,7 +1,7 @@
 # Zitto e Corri for Zepp OS
 
 This directory contains the Zepp OS companion for Zitto e Corri (version
-1.0.10, version code 11). It runs on an Amazfit Balance 2 or Active 3 Premium and
+1.0.12, version code 13). It runs on an Amazfit Balance 2 or Active 3 Premium and
 sends health summaries to the main PWA through the Zepp phone app. On watches
 that support it, it also adds a **Today** widget with the planned workout and
 readiness.
@@ -99,10 +99,43 @@ Queued summaries are sent when:
 - the app page is opened on the watch (if the phone answers and the queue is
   not empty, it is flushed automatically);
 - the Today widget is tapped (it opens the app page);
-- **Sync now** is selected on the watch or in the Zepp phone settings.
+- **Sync now** is selected on the watch or in the Zepp phone settings;
+- the watch wakes up (since 1.0.12, see below).
 
-The page shows the time of the last automatic capture ("Auto capture") and the
-number of queued summaries.
+The page shows the last successful send, the number of queued summaries and
+the readiness (or the next capture time).
+
+### Automatic opening at wake-up (1.0.12, to be verified on the watch)
+
+After the wake-up capture, the App Service asks the system to open the page
+with a one-shot alarm pointing at `page/index` (3 s delay, parameter
+`autosync`) and records the attempt (`auto_sync_request`). It skips both the
+capture and the opening when `Sleep.getSleepingStatus()` says the wearer is
+asleep (a short wake followed by sleep), so the screen does not light up at
+night; the real wake-up captures later.
+
+A page opened this way keeps the screen on, sends the queue, refreshes the plan
+and closes itself 4 s later (45 s at most); any tap cancels the automatic
+close. It is recognised by the `autosync` parameter seen in `app.js` or, failing
+that, by a request less than 60 s old.
+
+Whether Zepp OS lets a background service open a page is not documented
+clearly. To check it without waiting for the morning: open the app on the
+watch, then in the phone settings enable **Mostra dettagli tecnici** and tap
+**Prova l'apertura automatica**. The page sets a 15 s alarm on the App Service
+and closes; the service then requests the opening exactly as at wake-up. The
+settings show the outcome ("Ultima prova … riuscita" or "l'app non si è
+aperta").
+
+### What the phone settings show
+
+At every opening the watch reports its queue size, the oldest queued capture,
+the last capture and the last automatic opening (`REPORT_STATE` and the
+parameters of `GET_CONNECTION_STATE`). The settings page (in Italian) shows:
+the time since the last send, what is waiting on the watch, a plain-language
+error when a send failed, the capture schedule, the headline values of the
+last send, and what is sent. The raw payload and server response stay behind
+**Mostra dettagli tecnici**.
 
 ### Why delivery is not done in the background
 
@@ -155,7 +188,7 @@ The dedicated access token stays in the Mini Program's private settings
 storage. Diagnostic logs never include it, but they can contain health data.
 
 If synchronization fails, open **Zitto e Corri → Settings** in the Zepp phone
-app and enable **Show technical details** under synchronization diagnostics.
+app and enable **Mostra dettagli tecnici** at the bottom.
 The panel shows the last endpoint, payload size, HTTP status, and server
 response. Share its contents only after reviewing the health information it may
 contain.

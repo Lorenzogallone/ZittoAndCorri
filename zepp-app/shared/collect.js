@@ -12,6 +12,7 @@ import {
 import { getDeviceInfo } from "@zos/device"
 import { getSystemInfo } from "@zos/settings"
 import { getProfile } from "@zos/user"
+import { APP_VERSION } from "./version"
 
 function safe(read, fallback = null) {
   try {
@@ -70,7 +71,7 @@ export function collectHealthPayload(trigger = "manual") {
       osVersion: system.osVersion,
       firmwareVersion: system.firmwareVersion,
       apiLevel: system.minAPI,
-      appVersion: "1.0.10",
+      appVersion: APP_VERSION,
     },
     data: {
       workout: workout ? {

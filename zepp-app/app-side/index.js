@@ -1,4 +1,5 @@
 import { BaseSideService } from "@zeppos/zml/base-side"
+import { APP_VERSION } from "../shared/version"
 
 const STORAGE = () => settings.settingsStorage
 
@@ -11,6 +12,7 @@ function mark(key, value) {
   try { settings.settingsStorage.setItem(key, String(value ?? "")) } catch {}
 }
 mark("service_loaded_at", new Date().toISOString())
+mark("service_version", APP_VERSION)
 console.log("[ZC health] side service: module loaded", new Date().toISOString())
 try {
   const root = typeof globalThis !== "undefined" ? globalThis : null
@@ -75,7 +77,7 @@ function normalizedOrigin() {
   const key = STORAGE().getItem("access_token") ? "paired_origin" : "api_origin"
   const origin = String(STORAGE().getItem(key) || "").trim().replace(/\/+$/, "")
   if (!/^https:\/\/[a-z0-9.-]+(?::\d+)?(?:\/.*)?$/i.test(origin)) {
-    throw new Error("Enter a valid public HTTPS URL")
+    throw new Error("Inserisci un indirizzo HTTPS valido")
   }
   return origin
 }
@@ -91,12 +93,12 @@ function clientId() {
 
 async function request(path, options = {}) {
   const origin = normalizedOrigin()
-  if (!origin) throw new Error("Enter the ZittoAndCorri URL")
+  if (!origin) throw new Error("Inserisci l'indirizzo di ZittoAndCorri")
   if (options.diagnostic) {
     setDiagnostic("attempt_at", new Date().toISOString())
     setDiagnostic("endpoint", `${origin}${path}`)
-    setDiagnostic("http_status", "Waiting…")
-    setDiagnostic("response", "Request in progress…")
+    setDiagnostic("http_status", "In attesa…")
+    setDiagnostic("response", "Richiesta in corso…")
   }
   const response = await fetch({
     url: `${origin}${path}`,
@@ -138,8 +140,8 @@ function storedSchedule() {
 
 async function pair() {
   const code = String(STORAGE().getItem("pairing_code") || "").trim()
-  if (!/^\d{6}$/.test(code)) throw new Error("The code must be 6 digits")
-  STORAGE().setItem("connection_status", "Connecting…")
+  if (!/^\d{6}$/.test(code)) throw new Error("Il codice deve avere 6 cifre")
+  STORAGE().setItem("connection_status", "Collegamento in corso…")
   const result = await request("/api/zepp/pair", {
     body: { code, clientId: clientId(), clientKind: "health", device: {} },
     diagnostic: true,
@@ -152,27 +154,54 @@ async function pair() {
   if (result.schedule?.morning) STORAGE().setItem("schedule_morning", String(result.schedule.morning))
   if (result.schedule?.evening) STORAGE().setItem("schedule_evening", String(result.schedule.evening))
   STORAGE().removeItem("pairing_code")
-  STORAGE().setItem("connection_status", "Connected. Open the app on the watch for the first sync.")
+  STORAGE().setItem("connection_status", "Collegato")
   return result
+}
+
+function num(value) {
+  return typeof value === "number" && Number.isFinite(value) ? value : null
+}
+
+// Short, readable version of the last summary sent, for the settings page:
+// a few headline values instead of the raw JSON.
+function sentSummary(payload) {
+  const data = payload?.data || {}
+  return {
+    capturedAt: payload?.capturedAt || null,
+    trigger: payload?.trigger || null,
+    sleepMinutes: num(data.sleep?.totalTime),
+    sleepScore: num(data.sleep?.score),
+    restingHr: num(data.heartRate?.resting),
+    stress: num(data.stress?.current?.value),
+    spo2: num(data.spo2?.current?.value),
+    pai: num(data.pai?.total),
+    steps: num(data.activity?.steps),
+    trainingLoad: num(data.workout?.trainingLoad),
+    vo2Max: num(data.workout?.vo2Max),
+    recoveryHours: num(data.workout?.fullRecoveryTime),
+  }
 }
 
 async function postPayload(payload) {
   const token = STORAGE().getItem("access_token")
-  if (!token) throw new Error("Zepp OS not connected")
+  if (!token) throw new Error("Orologio non collegato")
   const serializedPayload = diagnosticJson(payload)
   setDiagnostic("payload", serializedPayload)
   setDiagnostic("payload_size", JSON.stringify(payload).length)
   try {
     const result = await request("/api/zepp/sync", { token, body: payload, diagnostic: true })
     STORAGE().setItem("last_sync", result.serverTime || new Date().toISOString())
-    STORAGE().setItem("connection_status", "Sync complete")
+    STORAGE().setItem("last_sent_summary", JSON.stringify(sentSummary(payload)))
+    STORAGE().setItem("connection_status", "Invio completato")
+    STORAGE().removeItem("last_error")
     return result
   } catch (error) {
-    if (!STORAGE().getItem("diagnostic_response") || STORAGE().getItem("diagnostic_response") === "Request in progress…") {
-      setDiagnostic("http_status", error.status || "Network error")
+    if (!STORAGE().getItem("diagnostic_response") || STORAGE().getItem("diagnostic_response") === "Richiesta in corso…") {
+      setDiagnostic("http_status", error.status || "Errore di rete")
       setDiagnostic("response", error.message || String(error))
     }
     STORAGE().setItem("connection_status", error.message || String(error))
+    STORAGE().setItem("last_error", JSON.stringify({ at: new Date().toISOString(), status: error.status || 0, message: error.message || String(error) }))
     if (error.status === 401) {
       STORAGE().removeItem("access_token")
       STORAGE().removeItem("paired_origin")
@@ -187,7 +216,7 @@ async function postPayload(payload) {
 // to the last send of health data. A 401 does not revoke the health connection.
 async function pullWorkouts(params = {}) {
   const token = STORAGE().getItem("access_token")
-  if (!token) throw new Error("Zepp OS not connected")
+  if (!token) throw new Error("Orologio non collegato")
   return request("/api/zepp/workouts/pull", {
     token,
     body: {
@@ -206,8 +235,11 @@ async function disconnect() {
   } finally {
     STORAGE().removeItem("access_token")
     STORAGE().removeItem("paired_origin")
+    STORAGE().removeItem("last_sent_summary")
     STORAGE().setItem("paired", "false")
-    STORAGE().setItem("connection_status", "Disabled")
+    STORAGE().setItem("connection_status", "Scollegato")
+    STORAGE().removeItem("last_error")
+    STORAGE().removeItem("watch_state")
   }
 }
 
@@ -247,9 +279,9 @@ async function completePairing(service) {
     const message = error.message || String(error)
     console.log("[ZC health] pairing failed", message)
     STORAGE().setItem("connection_status", message)
-    STORAGE().setItem("pair_result", JSON.stringify({ ok: false, at, error: message }))
+    STORAGE().setItem("pair_result", JSON.stringify({ ok: false, at, error: message, status: error.status || 0 }))
     if (!error.status) {
-      setDiagnostic("http_status", "Network error")
+      setDiagnostic("http_status", "Errore di rete")
       setDiagnostic("response", message)
       // No HTTP response: retry at the next start or the next time the app
       // is opened on the watch.
@@ -262,6 +294,13 @@ async function completePairing(service) {
     service.call({ method: "CONNECTION_STATE", params: { enabled: true, schedule: storedSchedule() } })
   } catch {}
   return { ok: true }
+}
+
+// Queue size and capture times reported by the watch at every opening: the
+// settings page shows them (the phone cannot ask the watch on its own).
+function saveWatchState(params) {
+  if (!params || typeof params.queue !== "number") return
+  try { STORAGE().setItem("watch_state", JSON.stringify(params)) } catch {}
 }
 
 const service = BaseSideService({
@@ -277,6 +316,7 @@ const service = BaseSideService({
     try {
       if (key === "pair_action") await completePairing(this)
       if (key === "sync_action") this.call({ method: "SYNC_NOW", params: {} })
+      if (key === "test_open_action") this.call({ method: "TEST_AUTO_OPEN", params: {} })
       if (key === "disconnect_action") {
         await disconnect()
         this.call({ method: "CONNECTION_STATE", params: { enabled: false } })
@@ -288,7 +328,13 @@ const service = BaseSideService({
 
   async onRequest(req, res) {
     console.log("[ZC health] onRequest", req?.method)
+    if (req.method === "REPORT_STATE") {
+      saveWatchState(req.params)
+      res(null, { ok: true })
+      return
+    }
     if (req.method === "GET_CONNECTION_STATE") {
+      saveWatchState(req.params)
       const pairing = await completePairing(this)
       const enabled = STORAGE().getItem("paired") === "true"
       res(null, {

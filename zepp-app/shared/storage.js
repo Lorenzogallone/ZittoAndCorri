@@ -114,3 +114,38 @@ export function getLastWakeCaptureDate() {
 export function setLastWakeCaptureDate(value) {
   storage.setItem("last_wake_capture_date", value)
 }
+
+// Set by the wake-up capture right before it asks the system to open the page:
+// the page then knows it was opened automatically and closes itself when done.
+export function setAutoSyncRequest(value) {
+  storage.setItem("auto_sync_request", value)
+}
+
+export function getAutoSyncRequest() {
+  const value = storage.getItem("auto_sync_request", null)
+  return value && typeof value === "object" ? value : null
+}
+
+export function markAutoSyncOpened(signal) {
+  const request = getAutoSyncRequest()
+  if (request) storage.setItem("auto_sync_request", { ...request, openedAt: new Date().toISOString(), signal })
+}
+
+// app.js onCreate saw the "autosync" launch parameter of the alarm.
+export function noteAutoSyncParam() {
+  const request = getAutoSyncRequest()
+  if (request && !request.openedAt) storage.setItem("auto_sync_request", { ...request, paramSeenAt: new Date().toISOString() })
+}
+
+// What the phone settings show about the watch: queue, captures, auto-open.
+export function watchState() {
+  const pending = getPendingSyncs()
+  return {
+    reportedAt: new Date().toISOString(),
+    queue: pending.length,
+    oldestQueuedAt: pending[0]?.capturedAt || null,
+    lastCapture: getLastCapture(),
+    lastAutoOpen: getAutoSyncRequest(),
+    schedule: getScheduleHours(),
+  }
+}

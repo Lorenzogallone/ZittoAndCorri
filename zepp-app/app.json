@@ -5,8 +5,8 @@
     "appName": "Zitto e Corri",
     "appType": "app",
     "version": {
-      "code": 11,
-      "name": "1.0.10"
+      "code": 13,
+      "name": "1.0.12"
     },
     "icon": "icon.png",
     "vender": "ZittoAndCorri",

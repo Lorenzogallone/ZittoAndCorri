@@ -20,7 +20,7 @@ export async function pullPlan(requester, force = false) {
       knownRevision: force ? null : cached?.revision || null,
     },
   })
-  if (!result?.ok) throw new Error(result?.error || "Plan sync failed")
+  if (!result?.ok) throw new Error(result?.error || "Download del piano non riuscito")
   if (result.notModified && cached) {
     const updated = {
       ...cached,
