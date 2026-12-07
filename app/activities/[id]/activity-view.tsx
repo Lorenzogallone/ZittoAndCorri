@@ -23,17 +23,17 @@ import { activeDuration, formatDuration, formatPace } from "@/lib/format";
 import { effortLabel, type PersonalRecord } from "@/lib/metrics/best-efforts";
 import type { PaceCheck } from "@/lib/metrics/pace-check";
 import { sportLabel, typeLabel } from "@/lib/activity-meta";
-import type { Activity, Evaluation, GpsPoint, HrPoint, PlanProposal, TimeInZone } from "@/lib/types";
+import type { Activity, Evaluation, GpsPoint, PlanProposal, TimeInZone } from "@/lib/types";
+import type { TrendSeries } from "@/lib/metrics/trend-series";
+import type { HrZones } from "@/lib/metrics/zones";
 
 export interface ActivityViewProps {
   activity: Activity;
   gps: GpsPoint[] | null;
-  hr: HrPoint[] | null;
-  elevation: GpsPoint[] | null;
-  /** Pace (s/km) over moving time. */
-  paceSeries?: Array<{ t: number; v: number }> | null;
-  /** Cadence (steps per minute) over moving time. */
-  cadence?: Array<{ t: number; v: number }> | null;
+  /** «Andamento» series over moving time, already smoothed and thinned. */
+  trend: TrendSeries;
+  /** HR zones in bpm, for the bands behind the heart rate line. */
+  hrZones: HrZones | null;
   zones: TimeInZone | null;
   records: PersonalRecord[];
   pace: { check: PaceCheck; workoutId: string } | null;
@@ -79,10 +79,10 @@ export function ActivityView(props: ActivityViewProps) {
 
   // Trend: heart rate, pace, elevation and cadence overlaid on the same time axis.
   const overlay = {
-    hr: props.hr && props.hr.length >= 2 ? props.hr.map((p) => ({ t: p.t, v: p.bpm })) : null,
-    pace: props.paceSeries ?? null,
-    elevation: props.elevation ? props.elevation.filter((p) => p.ele != null).map((p) => ({ t: p.t, v: p.ele! })) : null,
-    cadence: props.cadence ?? null,
+    hr: props.trend.hr,
+    pace: props.trend.pace,
+    elevation: props.trend.elevation,
+    cadence: props.trend.cadence,
   };
   const hasOverlay = Object.values(overlay).some((series) => (series?.length ?? 0) >= 2);
 
@@ -161,7 +161,11 @@ export function ActivityView(props: ActivityViewProps) {
         {hasOverlay && (
           <section className="surface p-4">
             <h2 className="mb-4 text-body font-semibold">{t("detail.progress")}</h2>
-            <OverlayChart series={overlay} />
+            <OverlayChart series={overlay}
+              distance={props.trend.distance}
+              hrZones={props.hrZones}
+              elevationGain={activity.elevation_gain_m}
+            />
           </section>
         )}
         </div>

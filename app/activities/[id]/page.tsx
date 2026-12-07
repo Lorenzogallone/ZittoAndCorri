@@ -3,7 +3,8 @@ import { notFound, redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { timeInZoneFromSeries } from "@/lib/metrics/zones";
+import { hrZones, timeInZoneFromSeries } from "@/lib/metrics/zones";
+import { buildTrendSeries } from "@/lib/metrics/trend-series";
 import { computeSplits } from "@/lib/metrics/splits";
 import { computeHrDrift } from "@/lib/metrics/effort";
 import { bestMovingTime, detectPauses, movingClock, movingTimeFromStreams, referenceTrack, withoutPauses } from "@/lib/metrics/pauses";
@@ -214,10 +215,8 @@ export default async function ActivityDetailPage({
     <ActivityView
       activity={activity}
       gps={gps}
-      hr={moving?.hr ? downsample(moving.hr, 300) : null}
-      elevation={moving?.gps?.some((p) => p.ele != null) ? downsample(moving.gps, 300) : null}
-      paceSeries={pace.length >= 2 ? downsample(pace, 400) : null}
-      cadence={cadence.length >= 2 ? downsample(cadence, 300) : null}
+      trend={buildTrendSeries({ hr: moving?.hr, elevation: moving?.gps, pace, cadence, distance: movingTrack })}
+      hrZones={hrZones(profileCtx)}
       zones={zones}
       records={heldRecords}
       pace={paceResult ? { check: paceResult.check, workoutId: paceResult.workout.id } : null}

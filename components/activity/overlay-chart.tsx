@@ -1,12 +1,15 @@
 "use client";
 
-import { useState } from "react";
-import { useTranslations } from "next-intl";
+import { useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { useLocale, useTranslations } from "next-intl";
 import { useMeasuredWidth } from "@/components/charts/chart-utils";
 import { cn } from "@/lib/utils";
 import { formatDuration } from "@/lib/format";
 import { useSegmentSelection } from "@/components/activity/segment-selection";
-import { axisRange, smoothSeries } from "@/lib/chart-scale";
+import { axisRange } from "@/lib/chart-scale";
+import { valueAt } from "@/lib/metrics/trend-series";
+import type { HrZones } from "@/lib/metrics/zones";
+import type { ZoneKey } from "@/lib/types";
 
 type Point = { t: number; v: number };
 type Key = "hr" | "pace" | "elevation" | "cadence";
@@ -22,21 +25,29 @@ interface SeriesSpec {
   trim?: boolean;
   /** Smallest vertical range, in the series' unit: small changes stay small. */
   minSpan: number;
-  /** Moving average over this many seconds, against sensor noise. */
-  smoothS: number;
 }
 
 const pace = (seconds: number) => `${Math.floor(seconds / 60)}:${String(Math.round(seconds % 60)).padStart(2, "0")}`;
 
-// Spans are generous on purpose: an easy run at 158–165 bpm must read as a
-// steady line, not as a mountain range.
+// Series arrive already smoothed (lib/metrics/trend-series). Spans are
+// generous on purpose: an easy run at 158–165 bpm must read as a steady line.
 const SPECS: Record<Key, SeriesSpec> = {
-  hr: { color: "var(--viz-2)", format: (v) => `${Math.round(v)}`, minSpan: 40, smoothS: 10 },
-  pace: { color: "var(--viz-1)", format: pace, invert: true, trim: true, minSpan: 90, smoothS: 30 },
-  // Cadence arrives in steps of 2 spm and sampled every ~20 s: a long window turns the stairs into a line.
-  cadence: { color: "var(--chart-3)", format: (v) => `${Math.round(v)}`, trim: true, minSpan: 30, smoothS: 60 },
-  elevation: { color: "var(--muted-foreground)", format: (v) => `${Math.round(v)}`, area: true, minSpan: 80, smoothS: 20 },
+  // Trimmed: the first warm-up minutes at 100 bpm must not squash the run into a thin strip.
+  hr: { color: "var(--viz-2)", format: (v) => `${Math.round(v)}`, trim: true, minSpan: 40 },
+  pace: { color: "var(--viz-1)", format: pace, invert: true, trim: true, minSpan: 90 },
+  cadence: { color: "var(--chart-3)", format: (v) => `${Math.round(v)}`, trim: true, minSpan: 30 },
+  elevation: { color: "var(--muted-foreground)", format: (v) => `${Math.round(v)}`, area: true, minSpan: 80 },
 };
+
+/** Same colours as the zones card. */
+const ZONE_FILL: Record<ZoneKey, string> = {
+  z1: "fill-sky-400",
+  z2: "fill-emerald-400",
+  z3: "fill-amber-400",
+  z4: "fill-orange-500",
+  z5: "fill-rose-500",
+};
+const ZONE_ORDER: ZoneKey[] = ["z1", "z2", "z3", "z4", "z5"];
 
 /** Lines from top to bottom, each in its own lane; elevation is the background. */
 const LINES: Key[] = ["pace", "hr", "cadence"];
@@ -49,6 +60,9 @@ const PAD = { top: 10, right: 4, bottom: 22, left: 4 };
 const ELEVATION_SHARE = 0.45;
 /** Lanes overlap a little: lines get more room without touching in practice. */
 const LANE_OVERLAP = 0.12;
+/** A press shorter and stiller than this is a tap: it selects the km (or repeat). */
+const TAP_MS = 350;
+const TAP_PX = 6;
 
 /** Point closest to t (sorted series), if not too far away. */
 function nearest(points: Point[], t: number, tolerance: number): Point | null {
@@ -64,8 +78,8 @@ function nearest(points: Point[], t: number, tolerance: number): Point | null {
   return best && Math.abs(best.t - t) <= tolerance ? best : null;
 }
 
-/** Summary shown in the legend when not scrubbing. */
-function summary(key: Key, points: Point[]): string {
+/** Average shown in the legend when not scrubbing. */
+function average(key: Key, points: Point[]): string {
   const values = points.map((p) => p.v);
   // Average pace is distance over time: the mean of speeds, not of paces.
   if (key === "pace") return pace(values.length / values.reduce((sum, v) => sum + 1 / v, 0));
@@ -82,20 +96,31 @@ function timeTicks(span: number): number[] {
 
 /**
  * Run trend: pace, heart rate and cadence each in its own lane over the
- * elevation profile, on the same time axis (moving time). The legend under the
- * chart shows the averages, and the values under the finger while scrubbing;
- * tapping a legend item highlights that series.
+ * elevation profile, on the same time axis (moving time), with the HR zones
+ * behind the heart rate. The legend shows the averages, and the values under
+ * the finger while scrubbing; tapping a legend item highlights that series,
+ * tapping the chart selects the km (or repeat) under the finger.
  */
 export function OverlayChart({
   series,
+  distance = null,
+  hrZones = null,
+  elevationGain = null,
 }: {
   series: Partial<Record<Key, Point[] | null>>;
+  /** Distance covered (m) over moving time, for the km while scrubbing. */
+  distance?: Point[] | null;
+  hrZones?: HrZones | null;
+  /** The run's elevation gain, shown in the legend at rest. */
+  elevationGain?: number | null;
 }) {
   const t = useTranslations("activities.overlay");
+  const locale = useLocale();
   const { ref, width } = useMeasuredWidth<HTMLDivElement>();
   const [cursor, setCursor] = useState<number | null>(null);
   const [focus, setFocus] = useState<Key | null>(null);
-  const { segments, selected } = useSegmentSelection();
+  const press = useRef<{ x: number; at: number } | null>(null);
+  const { segments, selected, toggle } = useSegmentSelection();
   const available = LEGEND.filter((key) => (series[key]?.length ?? 0) >= 2);
   if (!available.length) return null;
 
@@ -122,7 +147,7 @@ export function OverlayChart({
 
   const drawn = available.map((key) => {
     const spec = SPECS[key];
-    const points = smoothSeries(series[key]!, spec.smoothS);
+    const points = series[key]!;
     const { min, max } = axisRange(points.map((p) => p.v), { trim: spec.trim, minSpan: spec.minSpan, minPad: key === "elevation" ? 5 : 1 });
     const { top, height } = lane(key);
     const y = (v: number) => {
@@ -138,19 +163,79 @@ export function OverlayChart({
     const fill = spec.area
       ? `${d} L${x(points[points.length - 1].t).toFixed(1)},${bottom} L${x(points[0].t).toFixed(1)},${bottom} Z`
       : null;
-    return { key, spec, points, y, d, fill, gap, summary: summary(key, points) };
+    return { key, spec, points, min, max, y, d, fill, gap, average: average(key, points) };
   });
   // Elevation underneath, lines on top in lane order.
   const layers = [...drawn].sort((a, b) => Number(!a.spec.area) - Number(!b.spec.area));
+  const dim = (key: Key) => focus != null && focus !== key;
 
-  const pick = (clientX: number, rect: DOMRect) =>
-    setCursor(t0 + Math.min(1, Math.max(0, (clientX - rect.left - PAD.left) / Math.max(1, innerW))) * span);
+  // HR zones as faint bands, only inside the heart rate's own range.
+  const hrLine = drawn.find((line) => line.key === "hr");
+  const zoneBands = hrLine && hrZones
+    ? ZONE_ORDER.map((zone, i) => {
+        const from = Math.max(hrLine.min, hrZones.lower[zone]);
+        const upper = i < ZONE_ORDER.length - 1 ? hrZones.lower[ZONE_ORDER[i + 1]] : Math.max(hrZones.max_hr, hrLine.max);
+        const to = Math.min(hrLine.max, upper);
+        return to > from ? { zone, top: hrLine.y(to), bottom: hrLine.y(from) } : null;
+      }).filter((band): band is { zone: ZoneKey; top: number; bottom: number } => band != null)
+    : [];
+
+  const timeAt = (clientX: number, rect: DOMRect) =>
+    t0 + Math.min(1, Math.max(0, (clientX - rect.left - PAD.left) / Math.max(1, innerW))) * span;
+  const segmentAt = (time: number) => segments.find((segment) => time >= segment.movingStart && time < segment.movingEnd);
+  const onPointerDown = (event: PointerEvent<SVGSVGElement>) => {
+    press.current = { x: event.clientX, at: event.timeStamp };
+    setCursor(timeAt(event.clientX, event.currentTarget.getBoundingClientRect()));
+  };
+  const onPointerUp = (event: PointerEvent<SVGSVGElement>) => {
+    const start = press.current;
+    press.current = null;
+    if (!start || Math.abs(event.clientX - start.x) > TAP_PX || event.timeStamp - start.at > TAP_MS) return;
+    const segment = segmentAt(timeAt(event.clientX, event.currentTarget.getBoundingClientRect()));
+    if (segment) toggle(segment.index);
+  };
+  const onKeyDown = (event: KeyboardEvent<SVGSVGElement>) => {
+    const step = (event.shiftKey ? 5 : 1) * Math.max(10, span / 60);
+    const from = cursor ?? t0;
+    const moves: Record<string, number> = {
+      ArrowRight: Math.min(t1, from + step),
+      ArrowLeft: Math.max(t0, from - step),
+      Home: t0,
+      End: t1,
+    };
+    if (event.key in moves) setCursor(moves[event.key]);
+    else if (event.key === "Escape") setCursor(null);
+    else if ((event.key === "Enter" || event.key === " ") && cursor != null) {
+      const segment = segmentAt(cursor);
+      if (segment) toggle(segment.index);
+    } else return;
+    event.preventDefault();
+  };
+
   const readings = new Map(
     cursor == null ? [] : drawn.map((line) => [line.key, nearest(line.points, cursor, line.gap)] as const),
   );
-  const dim = (key: Key) => focus != null && focus !== key;
+  const km = cursor != null && distance?.length ? valueAt(distance, cursor) : null;
+  const kmLabel = km == null
+    ? null
+    : new Intl.NumberFormat(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(km / 1000);
+  const caption = cursor == null
+    ? t("average")
+    : kmLabel
+      ? t("atKm", { time: formatDuration(cursor - t0), km: kmLabel })
+      : t("at", { time: formatDuration(cursor - t0) });
   // Labels are about 45 px wide: none may touch 0:00 or the total time.
   const ticks = timeTicks(span).filter((tick) => x(t0 + tick) > PAD.left + 40 && x(t0 + tick) < PAD.left + innerW - 64);
+
+  const legend = LEGEND.flatMap((key) => {
+    const line = drawn.find((l) => l.key === key);
+    if (!line) return [];
+    const point = readings.get(key);
+    // At rest elevation shows the gain: an average height says nothing about a run.
+    const gain = cursor == null && key === "elevation" && elevationGain != null;
+    const value = cursor == null ? (gain ? `+${elevationGain}` : line.average) : point ? line.spec.format(point.v) : "—";
+    return [{ key, color: line.spec.color, label: t(gain ? "series.elevationGain" : `series.${key}`), value }];
+  });
 
   return (
     <div>
@@ -159,14 +244,49 @@ export function OverlayChart({
           <svg
             width={width}
             height={HEIGHT}
-            className="touch-pan-y select-none overflow-visible"
-            onPointerMove={(event) => pick(event.clientX, event.currentTarget.getBoundingClientRect())}
-            onPointerDown={(event) => pick(event.clientX, event.currentTarget.getBoundingClientRect())}
+            tabIndex={0}
+            className="touch-pan-y select-none overflow-visible rounded-md outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring/40"
+            onPointerMove={(event) => setCursor(timeAt(event.clientX, event.currentTarget.getBoundingClientRect()))}
+            onPointerDown={onPointerDown}
+            onPointerUp={onPointerUp}
             onPointerLeave={() => setCursor(null)}
-            onPointerCancel={() => setCursor(null)}
-            role="img"
+            onPointerCancel={() => {
+              press.current = null;
+              setCursor(null);
+            }}
+            onKeyDown={onKeyDown}
+            onBlur={() => setCursor(null)}
+            role="slider"
             aria-label={t("chartAria", { series: available.map((key) => t(`series.${key}`).toLowerCase()).join(", ") })}
+            aria-valuemin={0}
+            aria-valuemax={Math.round(span)}
+            aria-valuenow={Math.round((cursor ?? t0) - t0)}
+            aria-valuetext={[caption, ...legend.map((item) => `${item.label} ${item.value} ${t(`unit.${item.key}`)}`)].join(", ")}
           >
+            {/* HR zones behind everything, in the heart rate lane only. */}
+            {zoneBands.map((band) => (
+              <rect
+                key={band.zone}
+                x={PAD.left}
+                y={band.top}
+                width={innerW}
+                height={band.bottom - band.top}
+                className={cn(ZONE_FILL[band.zone], "transition-opacity duration-200 motion-reduce:transition-none")}
+                opacity={dim("hr") ? 0.03 : 0.1}
+              />
+            ))}
+            {zoneBands.filter((band) => band.bottom - band.top >= 11).map((band) => (
+              <text
+                key={`label-${band.zone}`}
+                x={PAD.left + innerW - 2}
+                y={(band.top + band.bottom) / 2 + 3.5}
+                textAnchor="end"
+                className="fill-muted-foreground text-micro"
+                opacity={dim("hr") ? 0.2 : 0.7}
+              >
+                {band.zone.toUpperCase()}
+              </text>
+            ))}
             {/* Time grid: faint verticals, like a route profile. */}
             {ticks.map((tick) => (
               <g key={tick}>
@@ -228,38 +348,29 @@ export function OverlayChart({
 
       {/* Legend and readout in one: averages at rest, the values under the finger while scrubbing. */}
       <div className="mt-3 border-t border-border pt-2.5">
-        <p className="mb-1.5 text-micro text-muted-foreground tabular-nums">
-          {cursor == null ? t("average") : t("at", { time: formatDuration(cursor - t0) })}
-        </p>
-        <div className="grid gap-1" style={{ gridTemplateColumns: `repeat(${available.length}, minmax(0, 1fr))` }}>
-          {drawn
-            .slice()
-            .sort((a, b) => LEGEND.indexOf(a.key) - LEGEND.indexOf(b.key))
-            .map(({ key, spec, summary: rest }) => {
-              const point = readings.get(key);
-              const value = cursor == null ? rest : point ? spec.format(point.v) : "—";
-              return (
-                <button
-                  key={key}
-                  type="button"
-                  aria-pressed={focus === key}
-                  onClick={() => setFocus((current) => (current === key ? null : key))}
-                  className={cn(
-                    "pressable -mx-1 flex min-h-11 flex-col items-start rounded-lg px-1 py-1 text-left outline-none transition-opacity duration-200 focus-visible:ring-3 focus-visible:ring-ring/30 motion-reduce:transition-none",
-                    dim(key) && "opacity-40",
-                  )}
-                >
-                  <span className="flex items-center gap-1.5 text-micro text-muted-foreground">
-                    <span className={cn("h-0.5 w-3 rounded-full", focus === key && "h-1")} style={{ background: spec.color }} aria-hidden />
-                    {t(`series.${key}`)}
-                  </span>
-                  <span className="mt-0.5 whitespace-nowrap text-body font-semibold tabular-nums">
-                    {value}
-                    <span className="ml-0.5 text-micro font-normal text-muted-foreground">{t(`unit.${key}`)}</span>
-                  </span>
-                </button>
-              );
-            })}
+        <p className="mb-1.5 text-micro text-muted-foreground tabular-nums">{caption}</p>
+        <div className="grid gap-1" style={{ gridTemplateColumns: `repeat(${legend.length}, minmax(0, 1fr))` }}>
+          {legend.map(({ key, color, label, value }) => (
+            <button
+              key={key}
+              type="button"
+              aria-pressed={focus === key}
+              onClick={() => setFocus((current) => (current === key ? null : key))}
+              className={cn(
+                "pressable -mx-1 flex min-h-11 min-w-0 flex-col items-start rounded-lg px-1 py-1 text-left outline-none transition-opacity duration-200 focus-visible:ring-3 focus-visible:ring-ring/30 motion-reduce:transition-none",
+                dim(key) && "opacity-40",
+              )}
+            >
+              <span className="flex max-w-full items-center gap-1.5 text-micro text-muted-foreground">
+                <span className={cn("h-0.5 w-3 shrink-0 rounded-full", focus === key && "h-1")} style={{ background: color }} aria-hidden />
+                <span className="truncate">{label}</span>
+              </span>
+              <span className="mt-0.5 whitespace-nowrap text-body font-semibold tabular-nums">
+                {value}
+                <span className="ml-0.5 text-micro font-normal text-muted-foreground">{t(`unit.${key}`)}</span>
+              </span>
+            </button>
+          ))}
         </div>
       </div>
     </div>

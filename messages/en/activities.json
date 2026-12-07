@@ -245,10 +245,12 @@
       "hr": "Heart rate",
       "pace": "Pace",
       "elevation": "Elevation",
-      "cadence": "Cadence"
+      "cadence": "Cadence",
+      "elevationGain": "Elevation gain"
     },
     "average": "Average",
     "at": "At {time}",
+    "atKm": "At {time} · km {km}",
     "unit": {
       "pace": "/km",
       "hr": "bpm",

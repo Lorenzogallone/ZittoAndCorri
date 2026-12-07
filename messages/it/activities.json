@@ -245,10 +245,12 @@
       "hr": "Cuore",
       "pace": "Passo",
       "elevation": "Quota",
-      "cadence": "Cadenza"
+      "cadence": "Cadenza",
+      "elevationGain": "Dislivello"
     },
     "average": "Media",
     "at": "Al minuto {time}",
+    "atKm": "Al minuto {time} · km {km}",
     "unit": {
       "pace": "/km",
       "hr": "bpm",
