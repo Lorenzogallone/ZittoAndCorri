@@ -14,7 +14,7 @@ import type { GpsPoint } from "@/lib/types";
 // and with limited memory: on standalone iOS a heavy map makes the PWA
 // reload. Below it sits a static preview (the route on a plain background,
 // same Web Mercator projection) that shows immediately and stays if WebGL
-// fails to start. No raster tiles: no free keyless source has a dark variant
+// fails to start. No raster tiles: we found no free keyless source with a dark variant
 // at @2x, and CARTO's now answer with an «API key required» watermark.
 const ActivityMapClient = dynamic(() => import("@/components/activity-map-client"), { ssr: false });
 
@@ -103,7 +103,7 @@ export function RoutePreview({ gps }: { gps: GpsPoint[] }) {
   return (
     <div ref={ref} className="surface relative w-full overflow-hidden" role="region" aria-label={t("preview")}>
       <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="xMidYMid slice" className="block h-auto w-full bg-muted/40 lg:h-96" aria-hidden>
-        {/* Border in the card colour: the route stays readable over roads and labels. */}
+        {/* Border in the card colour: the route stands out on the plain background. */}
         <path d={outline} fill="none" stroke="var(--card)" strokeOpacity={0.85} strokeWidth={7} strokeLinecap="round" strokeLinejoin="round" />
         {pieces.map((piece, index) => (
           <path

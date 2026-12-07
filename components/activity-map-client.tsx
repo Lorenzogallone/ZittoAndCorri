@@ -36,7 +36,7 @@ export interface RoutePart {
 /** Credits required by OpenFreeMap, OpenMapTiles and OpenStreetMap (attributionControl is off). */
 function MapCredits() {
   return (
-    <span className="absolute bottom-1 right-2 max-w-[45%] text-right text-micro leading-tight text-muted-foreground/80">
+    <span className="absolute left-2 top-2 max-w-[calc(100%-4rem)] rounded-full bg-background/85 px-2 py-0.5 text-micro leading-tight text-muted-foreground">
       <a href="https://openfreemap.org" target="_blank" rel="noreferrer">OpenFreeMap</a>{" "}
       <a href="https://www.openmaptiles.org/" target="_blank" rel="noreferrer">© OpenMapTiles</a>{" "}
       <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">© OpenStreetMap</a>
@@ -96,7 +96,11 @@ export default function ActivityMapClient({ gpsSeries, embedded = false, onFail,
 
     mapRef.current = map;
     map.on("error", (event) => console.error("mappa:", event.error?.message));
-    map.getCanvas().addEventListener("webglcontextlost", () => onFail?.(), { once: true });
+    // map.remove() loses the context on purpose: only a loss while the map is alive is a failure
+    // (StrictMode and every effect re-run tear the map down and build it again).
+    const onContextLost = () => onFail?.();
+    const canvas = map.getCanvas();
+    canvas.addEventListener("webglcontextlost", onContextLost, { once: true });
 
     // Add zoom controls
     map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
@@ -195,6 +199,7 @@ export default function ActivityMapClient({ gpsSeries, embedded = false, onFail,
 
     // Cleanup map instance on component unmount
     return () => {
+      canvas.removeEventListener("webglcontextlost", onContextLost);
       if (mapRef.current) {
         mapRef.current.remove();
         mapRef.current = null;
