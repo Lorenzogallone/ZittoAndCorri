@@ -15,7 +15,9 @@ import { cadencePoints, computeIntervals, intervalsUpToDate, paceCheckFor, persi
 import { getEffectiveHrConfig } from "@/lib/zepp/effective-hr";
 import { getAiStatus } from "@/lib/ai/ai-status";
 import { effectiveAiJob } from "@/lib/ai/job-staleness";
-import type { Activity, ActivityStream, Evaluation, Profile, TimeInZone } from "@/lib/types";
+import type { Activity, ActivityStream, Evaluation, PlanProposal, Profile, TimeInZone } from "@/lib/types";
+import { withProposalExpiry } from "@/lib/plan/proposal-expiry";
+import { romeDay } from "@/lib/local-date";
 import { hasIntervals, withCoachVerdict } from "@/lib/intervals-text";
 import { kmSplits } from "@/lib/metrics/km-splits";
 import { ActivityView } from "./activity-view";
@@ -86,6 +88,7 @@ export default async function ActivityDetailPage({
     ]);
 
   if (!stored) notFound();
+  const planProposal = await postRunProposal(supabase, user.id, id);
 
   // Moving time: if the file doesn't say (or still counts the pauses) it is
   // derived from the pauses in the streams, shown right away and saved with the pace.
@@ -224,7 +227,34 @@ export default async function ActivityDetailPage({
       evaluation={evaluation ?? null}
       // A pending job past the maximum time has expired: error and "Retry".
       evaluationJob={evaluationJob ? effectiveAiJob(evaluationJob) : null}
+      planProposal={planProposal}
       keyConfigured={aiStatus.analysis.active !== null}
     />
   );
+}
+
+/**
+ * Plan change proposed by the analysis of this run, with the same expiry as in
+ * chat (too old, superseded by a newer proposal, days already past).
+ */
+async function postRunProposal(supabase: Awaited<ReturnType<typeof createClient>>, userId: string, activityId: string): Promise<PlanProposal | null> {
+  const { data: message } = await supabase
+    .from("coach_messages")
+    .select("plan_proposal_id")
+    .eq("user_id", userId)
+    .eq("activity_id", activityId)
+    .eq("kind", "plan_proposal")
+    .not("plan_proposal_id", "is", null)
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle<{ plan_proposal_id: string }>();
+  if (!message) return null;
+  const { data: proposals } = await supabase
+    .from("plan_proposals")
+    .select("*")
+    .eq("user_id", userId)
+    .order("created_at", { ascending: false })
+    .limit(20)
+    .returns<PlanProposal[]>();
+  return withProposalExpiry(proposals ?? [], romeDay()).find((proposal) => proposal.id === message.plan_proposal_id) ?? null;
 }

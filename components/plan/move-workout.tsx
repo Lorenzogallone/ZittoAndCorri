@@ -24,7 +24,10 @@ export function MoveWorkout({ id, date, today }: { id: string; date: string; tod
   const [open, setOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
-  const days = Array.from({ length: 10 }, (_, index) => addDays(today, index));
+  // Ten days around the session: from a few days before (never before today),
+  // so a session weeks ahead in a long plan can move within its own week.
+  const first = [today, addDays(date, -3)].sort()[1];
+  const days = Array.from({ length: 10 }, (_, index) => addDays(first, index));
 
   const move = (target: string) => {
     setError(null);

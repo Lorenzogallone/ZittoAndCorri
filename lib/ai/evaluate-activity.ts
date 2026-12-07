@@ -5,7 +5,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { getAiConfig, type AiConfig } from "@/lib/ai/credentials";
 import { buildAiContext, serializeAiContext } from "@/lib/ai/context-envelope";
 import { activityDetailLine } from "@/lib/ai/context";
-import { buildEvaluationPrompt, evaluationResponseSchemaZod, evaluationSchema } from "@/lib/ai/prompt";
+import { buildEvaluationPrompt, evaluationProposalZod, evaluationResponseSchemaZod, evaluationWithPlanSchema, type EvaluationProposal } from "@/lib/ai/prompt";
 import { aiErrorMessage, generateAi } from "@/lib/ai/llm";
 import { sumUsage, type AiUsage } from "@/lib/ai/usage";
 import { isoDateShift } from "@/lib/dates";
@@ -22,9 +22,11 @@ import { isStaleAiJob, STALE_AI_JOB_ERROR } from "@/lib/ai/job-staleness";
 import { evaluationAfterIngest, type IngestOutcome } from "@/lib/ingest/enrichment";
 import { romeDay } from "@/lib/local-date";
 import { requestLocale } from "@/lib/ai/request-locale";
-import type { Locale } from "../../i18n/config.ts";
+import { intlLocale, type Locale } from "../../i18n/config.ts";
 import { staticTranslator } from "@/lib/static-translator";
 import { sortByDayOrder } from "@/lib/plan/day-sessions";
+import { prepareCoachProposal, saveCoachProposal } from "@/lib/plan/coach-proposal";
+import { postRunProposalAllowed } from "@/lib/plan/post-run";
 
 type EvalActivity = Pick<Activity,
   "id" | "started_at" | "type" | "sport" | "distance_m" | "duration_s" |
@@ -269,11 +271,13 @@ async function runActivityEvaluation(
         sameDay,
         locale,
       ),
-      evaluationSchema,
+      evaluationWithPlanSchema,
       ai,
       "evaluation",
     );
     const result: EvaluationResult = evaluationResponseSchemaZod.parse(rawResult);
+    // Plan changes proposed with the analysis: never a reason to fail it.
+    const proposal = evaluationProposalZod.safeParse(rawResult ?? {});
     // Note reading + evaluation: the cost shown is that of the whole analysis.
     const usage = sumUsage([structureUsage, evaluationUsage]);
 
@@ -327,6 +331,13 @@ async function runActivityEvaluation(
         }).select("id").single<{ id: string }>();
     const { data: message, error: messageError } = await messageQuery;
     if (messageError || !message) throw messageError ?? new Error("Feedback chat non salvato");
+    if (proposal.success && (proposal.data.workouts.length || proposal.data.remove_dates.length)) {
+      try {
+        await proposePlanAfterRun(admin, userId, activity, context.goal?.id ?? null, proposal.data, rawResult, locale);
+      } catch (proposalError) {
+        console.error("runActivityEvaluation proposal:", proposalError);
+      }
+    }
     await admin.from("ai_jobs").update({ status: "done", output_message_id: message.id, updated_at: new Date().toISOString() }).eq("id", jobId);
     // The notification is an extra: any problem must not make the job fail.
     // A re-analysis after an enrichment does not send a second push.
@@ -346,4 +357,94 @@ async function runActivityEvaluation(
     // Goes into the database (ai_jobs.error): without the user's language in the cron, it stays Italian.
     await admin.from("ai_jobs").update({ status: "error", error: aiErrorMessage(error, await staticTranslator("it", "status")), updated_at: new Date().toISOString() }).eq("id", jobId);
   }
+}
+
+/**
+ * Plan change proposed by the analysis of a run: a message in the coach chat
+ * (with the run attached) and the usual proposal card, which the athlete
+ * confirms or rejects there or on the run page. Only for the latest recent run;
+ * a re-analysis replaces its own pending proposal and never reopens one already
+ * applied or rejected.
+ */
+async function proposePlanAfterRun(
+  admin: SupabaseClient,
+  userId: string,
+  activity: Pick<Activity, "id" | "started_at">,
+  goalId: string | null,
+  proposal: EvaluationProposal,
+  raw: unknown,
+  locale: Locale,
+) {
+  const today = romeDay();
+  const [{ data: later, error: laterError }, { data: previous, error: previousError }] = await Promise.all([
+    admin
+      .from("activities")
+      .select("id")
+      .eq("user_id", userId)
+      .eq("sport", "running")
+      .is("excluded_at", null)
+      .gt("started_at", activity.started_at)
+      .limit(1),
+    admin
+      .from("coach_messages")
+      .select("id, plan_proposal_id")
+      .eq("user_id", userId)
+      .eq("activity_id", activity.id)
+      .eq("kind", "plan_proposal")
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle<{ id: string; plan_proposal_id: string | null }>(),
+  ]);
+  if (laterError ?? previousError) throw laterError ?? previousError;
+  const { data: previousProposal } = previous?.plan_proposal_id
+    ? await admin.from("plan_proposals").select("status").eq("id", previous.plan_proposal_id).eq("user_id", userId).maybeSingle<{ status: string }>()
+    : { data: null };
+  const previousStatus = previousProposal?.status ?? null;
+  if (!postRunProposalAllowed({
+    runDay: romeDay(activity.started_at),
+    today,
+    laterRun: (later ?? []).length > 0,
+    previousStatus,
+  })) return;
+
+  const value = (raw ?? {}) as { workouts?: unknown; remove_dates?: unknown };
+  const prepared = await prepareCoachProposal(admin, {
+    userId,
+    today,
+    goalId,
+    workouts: proposal.workouts,
+    rawWorkouts: Array.isArray(value.workouts) ? value.workouts.length : 0,
+    removeDates: proposal.remove_dates,
+    rawRemoveDates: Array.isArray(value.remove_dates) ? value.remove_dates.length : 0,
+  });
+  if (!prepared.diff.touched.length) return;
+
+  const t = await staticTranslator(locale, "coach");
+  const day = new Date(activity.started_at).toLocaleDateString(intlLocale(locale), { weekday: "long", day: "numeric", timeZone: "Europe/Rome" });
+  const content = [t("postRun.intro", { day }), prepared.note].filter(Boolean).join("\n\n");
+  let messageId = previous?.id ?? null;
+  if (messageId) {
+    // Re-analysis: the pending proposal of this run is replaced, not duplicated.
+    if (previous?.plan_proposal_id) {
+      await admin.from("plan_proposals").update({ status: "stale" }).eq("id", previous.plan_proposal_id).eq("user_id", userId).eq("status", "pending");
+    }
+    const { error } = await admin.from("coach_messages").update({ content, plan_proposal_id: null }).eq("id", messageId).eq("user_id", userId);
+    if (error) throw error;
+  } else {
+    const { data, error } = await admin
+      .from("coach_messages")
+      .insert({
+        user_id: userId,
+        role: "assistant",
+        kind: "plan_proposal",
+        activity_id: activity.id,
+        content,
+        metadata: { type: "post_run_proposal" },
+      })
+      .select("id")
+      .single<{ id: string }>();
+    if (error || !data) throw error ?? new Error("Messaggio della proposta non salvato");
+    messageId = data.id;
+  }
+  await saveCoachProposal(admin, { userId, summary: proposal.plan_summary, prepared, sourceMessageId: null, messageId });
 }

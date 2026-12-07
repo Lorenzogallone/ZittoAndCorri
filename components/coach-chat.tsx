@@ -4,51 +4,26 @@ import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { useLocale, useTranslations } from "next-intl";
-import { intlLocale, type Locale, type Translator } from "@/i18n/config";
+import { intlLocale, type Locale } from "@/i18n/config";
 import { useSearchParams } from "next/navigation";
-import { CircleAlert, Check, LoaderCircle, Maximize2, Minimize2, RotateCw, Send, Sparkles, SquarePen, X } from "lucide-react";
+import { ChevronRight, CircleAlert, LoaderCircle, Maximize2, Minimize2, RotateCw, Send, Sparkles, SquarePen } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { TextField } from "@/components/ui/text-field";
 import { MarkdownMessage } from "@/components/markdown-message";
+import { ProposalCard } from "@/components/plan-proposal-card";
 import { cn } from "@/lib/utils";
-import { tap } from "@/lib/haptics";
 import { useAiJob } from "@/lib/use-ai-job";
 import { useRefreshWhile } from "@/lib/use-app-refresh";
 import type { AiJobStatus } from "@/app/actions/ai-jobs";
-import { applyPlanProposal, rejectPlanProposal, retryCoachMessage, sendCoachMessage, startNewCoachChat, type CoachActionResult } from "@/app/coach/actions";
+import { retryCoachMessage, sendCoachMessage, startNewCoachChat, type CoachActionResult } from "@/app/coach/actions";
 import { isSessionMarker, splitSessions } from "@/lib/coach-session";
-import { typeLabel } from "@/lib/activity-meta";
-import { formatDistance, formatDuration, formatPace } from "@/lib/format";
-import type { CoachMessage, PlanProposal, ProposedWorkout } from "@/lib/types";
-import type { WorkoutBrief } from "@/lib/plan/proposal-diff";
-import { dayPartLabel } from "@/lib/plan/day-sessions";
-import { WorkoutSteps } from "@/components/workout-steps";
+import type { CoachMessage, PlanProposal } from "@/lib/types";
 import { AiModelLine, type AiSwitchState } from "@/components/ai-provider-switch";
-import { workoutHeadline } from "@/lib/workout-guide";
 import { AiCost } from "@/components/ai-cost";
 import { readUsage } from "@/lib/ai/usage";
 import { markSendError, sendErrorOf } from "@/lib/coach-failures";
-import { proposalExpiryText, withProposalExpiry } from "@/lib/plan/proposal-expiry";
+import { withProposalExpiry } from "@/lib/plan/proposal-expiry";
 import { romeDay } from "@/lib/local-date";
-
-const dayLabel = (iso: string, locale: Locale) =>
-  new Date(`${iso}T12:00:00Z`).toLocaleDateString(intlLocale(locale), { weekday: "short", day: "numeric", timeZone: "UTC" });
-
-/** "10 km" if round, otherwise "8,50 km" (it) / "8.50 km" (en). */
-const briefDistance = (meters: number, locale: Locale) =>
-  Math.round(meters / 10) % 100 === 0 ? `${Math.round(meters / 1000)} km` : formatDistance(meters, locale);
-
-function briefText(brief: WorkoutBrief, tl: Translator, locale: Locale): string {
-  const amount = brief.headline ?? (brief.meters ? briefDistance(brief.meters, locale) : brief.minutes ? `${brief.minutes} min` : null);
-  const part = brief.day_part && !brief.chained ? dayPartLabel(tl, brief.day_part).toLowerCase() : null;
-  return [typeLabel(tl, brief.type), amount, part].filter(Boolean).join(" · ");
-}
-
-/** Sessions of a day: chained ones (a single outing) joined by "+". */
-function briefsText(briefs: WorkoutBrief[], tl: Translator, locale: Locale): string {
-  return briefs.reduce((text, brief, index) =>
-    index === 0 ? briefText(brief, tl, locale) : `${text}${brief.chained ? " + " : ", "}${briefText(brief, tl, locale)}`, "");
-}
 
 const messageTime = (iso: string, locale: Locale) =>
   new Date(iso).toLocaleString(intlLocale(locale), { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
@@ -68,129 +43,6 @@ function MessageFooter({ item, replyUsage }: { item: CoachMessage; replyUsage: R
   }
   const part = item.role === "user" ? "prompt" : item.metadata?.reply_to ? "reply" : "total";
   return <AiCost usage={usage} part={part} prefix={time} className={cn("mt-1", item.role === "user" && "text-right")} />;
-}
-
-const statusText = (proposal: PlanProposal, t: ReturnType<typeof useTranslations<"coach.chat">>, tl: Translator) => proposal.status === "expired"
-  ? proposalExpiryText(tl, proposal.expired_reason ?? "too_old")
-  // The text of each state is in messages/it/coach.json (chat.proposalStatus.*).
-  : t(`proposalStatus.${proposal.status as "applied" | "rejected" | "stale"}`);
-
-/** Before/after day by day: you see at once what changes and what does not. */
-function ChangeList({ proposal }: { proposal: PlanProposal }) {
-  const t = useTranslations("coach.chat");
-  const tl = useTranslations("labels");
-  const locale = useLocale() as Locale;
-  const changes = proposal.changes ?? [];
-  if (!changes.length) return null;
-  return (
-    <ul className="divide-y divide-border/50">
-      {changes.map((change) => (
-        <li key={change.date} className="flex items-baseline gap-3 px-4 py-2.5 text-xs">
-          <span className="w-12 shrink-0 font-semibold capitalize">{dayLabel(change.date, locale)}</span>
-          <span className="min-w-0 flex-1">
-            {change.before.length > 0 && (
-              <span className="text-muted-foreground line-through decoration-muted-foreground/60">{briefsText(change.before, tl, locale)}</span>
-            )}
-            {change.before.length > 0 && <span className="px-1.5 text-muted-foreground">→</span>}
-            <span className="font-medium">{change.after.length ? briefsText(change.after, tl, locale) : t("rest")}</span>
-          </span>
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-function WorkoutDetails({ workout }: { workout: ProposedWorkout }) {
-  const t = useTranslations("coach.chat");
-  const tl = useTranslations("labels");
-  const locale = useLocale() as Locale;
-  return (
-    <div className="px-4 py-3 text-xs">
-      <div className="flex items-center justify-between gap-3">
-        <span className="font-semibold capitalize">{dayLabel(workout.date, locale)}</span>
-        <span className="text-primary">{typeLabel(tl, workout.type)}</span>
-      </div>
-      <p className="mt-1 text-muted-foreground">{[
-        workoutHeadline(workout.workout_steps ?? [], locale),
-        workout.target_distance_m ? formatDistance(workout.target_distance_m, locale) : null,
-        workout.target_duration_s ? formatDuration(workout.target_duration_s) : null,
-        workout.target_pace_s_km ? formatPace(workout.target_pace_s_km) : null,
-        workout.target_hr_bpm ? t("hrCap", { bpm: workout.target_hr_bpm }) : null,
-      ].filter(Boolean).join(" · ")}</p>
-      {workout.description && (
-        <div className="mt-2">
-          <p className="text-micro font-semibold uppercase tracking-wide text-primary">{t("whatAndWhy")}</p>
-          <p className="mt-0.5 leading-relaxed">{workout.description}</p>
-        </div>
-      )}
-      {workout.workout_steps?.length > 1 && (
-        <div className="mt-2"><WorkoutSteps steps={workout.workout_steps} compact /></div>
-      )}
-      {workout.focus && (
-        <div className="mt-2">
-          <p className="text-micro font-semibold uppercase tracking-wide text-primary">{t("focusOn")}</p>
-          <p className="mt-0.5 leading-relaxed">{workout.focus}</p>
-        </div>
-      )}
-    </div>
-  );
-}
-
-function ProposalCard({ proposal, onStatusChange }: { proposal: PlanProposal; onStatusChange: (status: PlanProposal["status"]) => void }) {
-  const t = useTranslations("coach.chat");
-  const tl = useTranslations("labels");
-  const [pending, setPending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  if (proposal.status !== "pending") {
-    return <p className="mt-3 text-xs text-muted-foreground">{statusText(proposal, t, tl)}</p>;
-  }
-
-  async function decide(apply: boolean) {
-    setPending(true);
-    setError(null);
-    try {
-      const result = apply ? await applyPlanProposal(proposal.id) : await rejectPlanProposal(proposal.id);
-      if (result?.error) setError(result.error);
-      else {
-        if (apply) tap();
-        onStatusChange(apply ? "applied" : "rejected");
-      }
-    } catch {
-      setError(t("connectionLostCheckPlan"));
-    } finally {
-      setPending(false);
-    }
-  }
-
-  const hasChanges = (proposal.changes?.length ?? 0) > 0;
-  return (
-    <div className="mt-4 overflow-hidden rounded-2xl border border-primary/20 bg-background/60">
-      <div className="border-b border-border/60 px-4 py-3">
-        <p className="text-xs font-semibold uppercase tracking-wider text-primary">{t("planChanges")}</p>
-        <p className="mt-1 text-sm">{proposal.summary}</p>
-      </div>
-      <ChangeList proposal={proposal} />
-      {proposal.workouts.length > 0 && (
-        hasChanges ? (
-          <details className="border-t border-border/60">
-            <summary className="cursor-pointer px-4 py-2.5 text-xs font-medium text-primary">{t("newWorkoutsDetails")}</summary>
-            <div className="max-h-72 divide-y divide-border/50 overflow-y-auto">
-              {proposal.workouts.map((workout, index) => <WorkoutDetails key={`${workout.date}-${index}`} workout={workout} />)}
-            </div>
-          </details>
-        ) : (
-          <div className="max-h-72 divide-y divide-border/50 overflow-y-auto">
-            {proposal.workouts.map((workout, index) => <WorkoutDetails key={`${workout.date}-${index}`} workout={workout} />)}
-          </div>
-        )
-      )}
-      {error && <p className="px-4 pt-3 text-xs text-destructive">{error}</p>}
-      <div className="grid grid-cols-2 gap-2 p-3">
-        <Button type="button" variant="outline" size="sm" disabled={pending} onClick={() => decide(false)}><X size={14} /> {t("cancel")}</Button>
-        <Button type="button" size="sm" disabled={pending} onClick={() => decide(true)}><Check size={14} /> {t("confirm")}</Button>
-      </div>
-    </div>
-  );
 }
 
 // Visible area of the window: on iPhone the keyboard shrinks it without changing
@@ -523,6 +375,11 @@ export function CoachChat({ messages, proposals, ai, analyzingActivities = 0 }: 
                 {item.role === "assistant"
                   ? <MarkdownMessage>{item.content}</MarkdownMessage>
                   : <p className="whitespace-pre-wrap break-words">{item.content}</p>}
+                {item.activity_id && item.kind === "plan_proposal" && (
+                  <Link href={`/activities/${item.activity_id}`} className="mt-2 inline-flex min-h-11 items-center gap-1 text-xs font-medium text-primary">
+                    {t("openRun")} <ChevronRight size={14} aria-hidden="true" />
+                  </Link>
+                )}
                 {proposal && (
                   <ProposalCard
                     proposal={proposal}

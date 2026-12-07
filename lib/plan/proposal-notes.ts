@@ -8,7 +8,7 @@ export const DISCARD_TEXT: Record<DiscardReason, [string, string]> = {
     // [singular, plural]
   invalid: ["con una struttura non valida", "con una struttura non valida"],
   past: ["in un giorno già passato", "in giorni già passati"],
-  out_of_window: ["oltre le prossime 4 settimane", "oltre le prossime 4 settimane"],
+  out_of_window: ["a più di un anno da oggi", "a più di un anno da oggi"],
   bad_type: ["di un tipo che l'app non conosce", "di un tipo che l'app non conosce"],
   no_steps: ["senza fasi da seguire", "senza fasi da seguire"],
   bad_date: ["con una data non valida", "con una data non valida"],

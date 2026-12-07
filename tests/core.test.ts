@@ -221,9 +221,12 @@ test("the plan uses the chat and every proposal explains goal and focus", () => 
   const messages = readFileSync(new URL("../messages/it/coach.json", import.meta.url), "utf8");
   assert.match(messages, /Cosa fare e perché/);
   assert.match(messages, /Su cosa concentrarti/);
-  assert.match(chat, /whatAndWhy/);
-  assert.match(chat, /focusOn/);
-  assert.match(chat, /<WorkoutSteps/);
+  // The proposal card (chat and run page) shows them.
+  const card = readFileSync(new URL("../components/plan-proposal-card.tsx", import.meta.url), "utf8");
+  assert.match(chat, /<ProposalCard/);
+  assert.match(card, /whatAndWhy/);
+  assert.match(card, /focusOn/);
+  assert.match(card, /<WorkoutSteps/);
 });
 
 test("the activity detail is essential: one Andamento chart, km in a table and a light map by default", () => {
@@ -312,7 +315,8 @@ test("chat and analysis use their own task's provider and model, and every call 
   }
   assert.match(evaluation, /model: ai\.model/);
   // The cost stays on the chat message, next to the question it answers.
-  assert.match(coach, /metadata: \{ ai_usage: usage, reply_to: sourceMessageId \}/);
+  // With a long plan the cost includes the calls that expand the outline.
+  assert.match(coach, /metadata: \{ ai_usage: totalUsage, reply_to: sourceMessageId \}/);
   assert.match(evaluation, /ai_usage: usage/);
 });
 
@@ -364,7 +368,8 @@ test("a goal without a date is generic and takes a name from the distance", () =
 
 test("plan prompts include the methodology and don't require a race", () => {
   const source = readFileSync(new URL("../lib/ai/prompt.ts", import.meta.url), "utf8");
-  assert.equal(source.match(/COACH_METHODOLOGY,/g)?.length, 2);
+  // Plan generation, chat and the analysis that may propose changes.
+  assert.equal(source.match(/COACH_METHODOLOGY,/g)?.length, 3);
   assert.match(source, /Una gara obiettivo NON è necessaria/);
   assert.match(COACH_METHODOLOGY, /Una gara NON è necessaria/);
   assert.match(COACH_METHODOLOGY, /Easy significa DAVVERO easy/);

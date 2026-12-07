@@ -37,8 +37,11 @@ test("the coach can exclude, restore and annotate recorded runs", () => {
   const actions = readFileSync(new URL("../app/coach/actions.ts", import.meta.url), "utf8");
   assert.match(prompt, /activity_updates: lenientArray/);
   assert.match(prompt, /enum: \["exclude", "restore", "annotate"\]/);
-  assert.match(prompt, /"activity_updates", "workouts"\]/);
+  assert.match(prompt, /"activity_updates", "workouts", "plan_outline"\]/);
   assert.match(prompt, /past=true/);
   assert.match(actions, /applyActivityUpdates\(admin, userId, result\.activity_updates\)/);
-  assert.match(actions, /REMOVE_LOOKBACK_DAYS\)/);
+  // Skipped sessions up to 14 days back: the shared proposal path (chat and analysis).
+  const proposal = readFileSync(new URL("../lib/plan/coach-proposal.ts", import.meta.url), "utf8");
+  assert.match(actions, /prepareCoachProposal\(admin/);
+  assert.match(proposal, /REMOVE_LOOKBACK_DAYS\)/);
 });

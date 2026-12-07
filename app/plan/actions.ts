@@ -12,6 +12,7 @@ import { addDays, romeDay } from "@/lib/local-date";
 import { ADAPT_DURATIONS, ADAPT_REASON_KEYS, adaptWorkout, originalFields, type AdaptReason } from "@/lib/plan/adapt";
 import { recoveryWorkouts } from "@/lib/plan/recovery";
 import { insertPlanProposal } from "@/lib/plan/proposals";
+import { planLimit } from "@/lib/plan/horizon";
 import { diffAgainstCalendar } from "@/lib/plan/proposal-calendar";
 import { hrZones } from "@/lib/metrics/zones";
 import { getEffectiveHrConfig } from "@/lib/zepp/effective-hr";
@@ -108,13 +109,13 @@ function revalidatePlan(userId: string) {
   revalidatePath("/");
 }
 
-/** Moves a session to another day (from today onward). */
+/** Moves a session to another day (from today to the end of the plan horizon). */
 export async function moveWorkout(id: string, date: string): Promise<{ error?: string }> {
   const t = await getTranslations("plan.errors");
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) redirect("/login");
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date < romeDay() || date > addDays(romeDay(), 60)) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date < romeDay() || date > planLimit(romeDay())) {
     return { error: t("dateInvalid") };
   }
   const { error } = await supabase

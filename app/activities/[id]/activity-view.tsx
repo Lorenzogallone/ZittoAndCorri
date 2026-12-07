@@ -3,6 +3,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { Flame, Footprints, Gauge, Heart, HeartPulse, Mountain, Timer, TrendingUp, Trophy, type LucideIcon } from "lucide-react";
 import { intlLocale, type Locale } from "@/i18n/config";
 import { AppShell } from "@/components/app-shell";
+import { ProposalCard } from "@/components/plan-proposal-card";
 import { ActivityEvaluation } from "@/components/activity-evaluation";
 import { PaceCheckCard } from "@/components/pace-check-card";
 import { ShareActivityButton } from "@/components/share-activity-button";
@@ -22,7 +23,7 @@ import { activeDuration, formatDuration, formatPace } from "@/lib/format";
 import { effortLabel, type PersonalRecord } from "@/lib/metrics/best-efforts";
 import type { PaceCheck } from "@/lib/metrics/pace-check";
 import { sportLabel, typeLabel } from "@/lib/activity-meta";
-import type { Activity, Evaluation, GpsPoint, HrPoint, TimeInZone } from "@/lib/types";
+import type { Activity, Evaluation, GpsPoint, HrPoint, PlanProposal, TimeInZone } from "@/lib/types";
 
 export interface ActivityViewProps {
   activity: Activity;
@@ -43,6 +44,8 @@ export interface ActivityViewProps {
   segments?: SegmentSpan[];
   evaluation: Pick<Evaluation, "summary" | "details" | "created_at" | "ai_usage"> | null;
   evaluationJob: { status: "pending" | "done" | "error"; error: string | null; created_at: string | null } | null;
+  /** Plan change proposed by the analysis of this run (also in the coach chat). */
+  planProposal?: PlanProposal | null;
   keyConfigured: boolean;
 }
 
@@ -181,6 +184,7 @@ export function ActivityView(props: ActivityViewProps) {
           initialError={props.evaluationJob?.status === "error" ? props.evaluationJob.error : null}
           keyConfigured={props.keyConfigured}
         />
+        {props.planProposal && <ProposalCard proposal={props.planProposal} className="" />}
         </div>
       </div>
     </AppShell>

@@ -63,7 +63,10 @@
     "rest": "riposo",
     "hrCap": "HR ≤ {bpm}",
     "whatAndWhy": "Cosa fare e perché",
-    "focusOn": "Su cosa concentrarti"
+    "focusOn": "Su cosa concentrarti",
+    "weekOf": "Settimana del {date}",
+    "daysChanged": "{count, plural, one {# giorno} other {# giorni}}",
+    "openRun": "Vedi la corsa"
   },
   "cost": {
     "promptTokens": "prompt {tokens} token",
@@ -130,5 +133,8 @@
     "free": "Gratis",
     "suggested": "Consigliati",
     "noModels": "Nessun modello trovato."
+  },
+  "postRun": {
+    "intro": "Dopo la corsa di {day} propongo di cambiare il piano."
   }
 }

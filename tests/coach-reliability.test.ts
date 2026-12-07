@@ -200,5 +200,5 @@ test("sessions discarded by validation are reported in one line", () => {
   const note = discardedPlanNote({ workouts: ["past", "out_of_window", "out_of_window"], removeDates: 1 });
   assert.doesNotMatch(note, /\n/);
   assert.match(note, /^_Non tutta la proposta è arrivata nel piano/);
-  assert.match(note, /una seduta in un giorno già passato, 2 sedute oltre le prossime 4 settimane e un giorno da togliere/);
+  assert.match(note, /una seduta in un giorno già passato, 2 sedute a più di un anno da oggi e un giorno da togliere/);
 });

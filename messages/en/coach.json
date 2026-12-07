@@ -63,7 +63,10 @@
     "rest": "rest",
     "hrCap": "HR ≤ {bpm}",
     "whatAndWhy": "What to do and why",
-    "focusOn": "What to focus on"
+    "focusOn": "What to focus on",
+    "weekOf": "Week of {date}",
+    "daysChanged": "{count, plural, one {# day} other {# days}}",
+    "openRun": "View run"
   },
   "cost": {
     "promptTokens": "prompt {tokens} tokens",
@@ -130,5 +133,8 @@
     "free": "Free",
     "suggested": "Suggested",
     "noModels": "No models found."
+  },
+  "postRun": {
+    "intro": "After your run on {day}, I suggest changing the plan."
   }
 }

@@ -106,7 +106,7 @@ export function buildEvaluationPrompt(
     "Sei il coach di corsa personale di questo atleta: lo segui da settimane, conosci il suo piano, il suo storico e i feedback che gli hai già dato. Valuti una singola attività con tono diretto, concreto e incoraggiante, come farebbe un vero allenatore.",
     "Regole:",
     languageRule(locale),
-    "- I numeri (passi, volumi, carico, predizioni) sono già calcolati e te li fornisco — NON inventarne di nuovi, puoi solo commentarli. Produci solo testo qualitativo in italiano.",
+    "- I numeri (passi, volumi, carico, predizioni) sono già calcolati e te li fornisco — NON inventarne di nuovi nella valutazione, puoi solo commentarli: summary e details sono solo testo qualitativo in italiano.",
     "- Piano e attività NON hanno un collegamento esplicito. La seduta con matched=true è quella abbinata a questa attività confrontando le sedute e le corse dello stesso giorno (distanza, durata, ordine, momento): con due sedute e due corse nello stesso giorno non è per forza la prima. Usala come riferimento, ma verifica con passo, HR, descrizione e note: se i dati dicono altro (o nessuna seduta ha matched=true), deduci tu la corrispondenza più probabile. Non forzare un abbinamento: se è incerto o non c'è, dillo.",
     "- Il tag 'unclassified' significa soltanto corsa importata e non classificata: NON trattarla automaticamente come easy. Deduci la natura dello sforzo dai dati reali e dall'eventuale seduta pianificata compatibile.",
     "- Trasforma le note libere dell'atleta nel campo details: massimo 5 punti telegrafici, preferibilmente 2-6 parole ciascuno, un'informazione per punto. Consolida i dettagli già catalogati, elimina duplicati, non riportare la frase originale e non inventare nulla. Nella summary non citare testualmente il commento grezzo. Se non ci sono informazioni personali aggiuntive, restituisci un array vuoto.",
@@ -122,6 +122,10 @@ export function buildEvaluationPrompt(
     GUIDELINE_RULE,
     "- Mantieni coerenza con le tue valutazioni precedenti: non contraddirti e non ripetere sempre le stesse frasi.",
     "",
+    EVALUATION_PLAN_RULES,
+    "",
+    COACH_METHODOLOGY,
+    "",
     "# Contesto atleta",
     contextMarkdown,
     "",
@@ -135,7 +139,7 @@ export function buildEvaluationPrompt(
     "# Attività da valutare",
     activityDetail,
     "",
-    "Restituisci una valutazione discorsiva (summary, 3-5 frasi), i dettagli catalogati e i flag pertinenti (true solo se davvero applicabili, altrimenti ometti/false).",
+    "Restituisci una valutazione discorsiva (summary, 3-5 frasi), i dettagli catalogati, i flag pertinenti (true solo se davvero applicabili, altrimenti ometti/false) e, solo se davvero necessarie, le modifiche al piano (plan_summary, workouts, remove_dates).",
   ].join("\n");
 }
 
@@ -328,6 +332,41 @@ const lenientArray = <T extends z.ZodTypeAny>(item: T) =>
       return parsed.success ? [parsed.data as z.infer<T>] : [];
     }));
 
+/** Sessions proposed by the coach (chat, analysis after a run, plan expansion). */
+const proposedWorkoutsZod = lenientArray(z.object({
+  date: isoDate,
+  type: z.enum(WORKOUT_TYPES as [typeof WORKOUT_TYPES[number], ...typeof WORKOUT_TYPES[number][]]),
+  target_distance_m: looseInt(1, 500_000),
+  target_pace_s_km: looseInt(1, 3_600),
+  target_duration_s: looseInt(1, 86_400),
+  target_hr_bpm: looseInt(80, 220),
+  workout_steps: lenientArray(z.object({
+    kind: z.enum(["warmup", "work", "recovery", "steady", "cooldown"]),
+    label: clipped(48),
+    completion_type: z.enum(["time", "distance", "manual"]),
+    completion_value: looseInt(1, 500_000),
+    pace_min_s_km: looseInt(120, 1200),
+    pace_max_s_km: looseInt(120, 1200),
+    hr_min_bpm: looseInt(80, 220),
+    hr_max_bpm: looseInt(80, 220),
+    variant: z.enum(["sprint", "jog", "walk"]).nullish().catch(null),
+  })).transform((steps) => steps.slice(0, 40)),
+  description: z.string().nullable().catch(null),
+  focus: z.string().nullable().catch(null),
+  day_part: z.enum(["morning", "afternoon", "evening"]).nullish().catch(null),
+  chained: z.boolean().nullish().catch(false),
+}).refine((workout) => workout.workout_steps.length > 0));
+
+/** Weekly outline of a long plan, expanded by the app (lib/plan/horizon.ts). */
+const planOutlineZod = lenientArray(z.object({
+  week_start: isoDate,
+  focus: clipped(300),
+  sessions: clipped(800),
+})).transform((weeks) => weeks.slice(0, 60));
+
+/** Days to clear: an invalid date is dropped alone, never the whole list. */
+const removeDatesZod = lenientArray(isoDate).transform((dates) => dates.slice(0, 400));
+
 export const coachResponseSchemaZod = z.object({
   reply: z.string().min(1),
   conversation_summary: z.string().min(1),
@@ -347,39 +386,41 @@ export const coachResponseSchemaZod = z.object({
     target_time_s: z.number().int().positive().nullable(),
   }).nullable().catch(null),
   plan_summary: z.string().nullable().catch(null),
-  remove_dates: z.array(isoDate).max(40).catch([]).default([]),
+  remove_dates: removeDatesZod,
   activity_updates: lenientArray(z.object({
     activity_id: z.string().uuid(),
     action: z.enum(["exclude", "restore", "annotate"]),
     reason: z.string().trim().max(200).nullable().catch(null),
     rpe: looseInt(1, 10),
   })).transform((updates) => updates.slice(0, 10)),
-  workouts: lenientArray(z.object({
-    date: isoDate,
-    type: z.enum(WORKOUT_TYPES as [typeof WORKOUT_TYPES[number], ...typeof WORKOUT_TYPES[number][]]),
-    target_distance_m: looseInt(1, 500_000),
-    target_pace_s_km: looseInt(1, 3_600),
-    target_duration_s: looseInt(1, 86_400),
-    target_hr_bpm: looseInt(80, 220),
-    workout_steps: lenientArray(z.object({
-      kind: z.enum(["warmup", "work", "recovery", "steady", "cooldown"]),
-      label: clipped(48),
-      completion_type: z.enum(["time", "distance", "manual"]),
-      completion_value: looseInt(1, 500_000),
-      pace_min_s_km: looseInt(120, 1200),
-      pace_max_s_km: looseInt(120, 1200),
-      hr_min_bpm: looseInt(80, 220),
-      hr_max_bpm: looseInt(80, 220),
-      variant: z.enum(["sprint", "jog", "walk"]).nullish().catch(null),
-    })).transform((steps) => steps.slice(0, 40)),
-    description: z.string().nullable().catch(null),
-    focus: z.string().nullable().catch(null),
-    day_part: z.enum(["morning", "afternoon", "evening"]).nullish().catch(null),
-    chained: z.boolean().nullish().catch(false),
-  }).refine((workout) => workout.workout_steps.length > 0)),
+  workouts: proposedWorkoutsZod,
+  plan_outline: planOutlineZod,
 });
 
 export type CoachResponse = z.infer<typeof coachResponseSchemaZod>;
+
+const PROPOSED_WORKOUTS_DESCRIPTION =
+  "SOLO i giorni nuovi o modificati. Per ogni giorno citato metti TUTTE le sedute che quel giorno deve avere (anche due, es. mattina e sera): sostituiscono quelle in calendario. I giorni non citati non vengono toccati. Nei giorni con add_only=true metti solo le sedute da aggiungere; mai giorni con locked=true e add_only=false.";
+
+const planOutlineSchema: Schema = {
+  type: Type.ARRAY,
+  description: "Solo per piani oltre i primi 28 giorni: una riga per ogni settimana successiva fino alla fine del periodo, che l'app trasforma in sedute complete. Vuoto altrimenti.",
+  items: {
+    type: Type.OBJECT,
+    properties: {
+      week_start: { type: Type.STRING, description: "Lunedì della settimana, YYYY-MM-DD." },
+      focus: { type: Type.STRING, description: "Fase e scopo della settimana (es. 'Costruzione: carico 2 di 3, lungo in progressione')." },
+      sessions: { type: Type.STRING, description: "Sedute in breve: giorno, tipo, volume, passo o ripetute (es. 'mar easy 8 km; gio 5×1000 a 4:30; dom lungo 20 km')." },
+    },
+    required: ["week_start", "focus", "sessions"],
+  },
+};
+
+const removeDatesSchema: Schema = {
+  type: Type.ARRAY,
+  description: "Giorni (YYYY-MM-DD) in cui togliere la seduta senza sostituirla. Vuoto se non togli nulla. Un giorno non citato qui né in workouts resta com'è.",
+  items: { type: Type.STRING },
+};
 
 export const coachResponseSchema: Schema = {
   type: Type.OBJECT,
@@ -432,11 +473,7 @@ export const coachResponseSchema: Schema = {
       nullable: true,
       description: "Una frase su cosa cambia e in quali giorni (es. 'Sabato recupero al posto delle ripetute, domenica lungo accorciato a 14 km'). null se il piano non cambia.",
     },
-    remove_dates: {
-      type: Type.ARRAY,
-      description: "Giorni (YYYY-MM-DD) in cui togliere la seduta senza sostituirla. Vuoto se non togli nulla. Un giorno non citato qui né in workouts resta com'è.",
-      items: { type: Type.STRING },
-    },
+    remove_dates: removeDatesSchema,
     activity_updates: {
       type: Type.ARRAY,
       description:
@@ -454,12 +491,35 @@ export const coachResponseSchema: Schema = {
     },
     workouts: {
       ...planSchema.properties!.workouts,
-      description:
-        "SOLO i giorni nuovi o modificati. Per ogni giorno citato metti TUTTE le sedute che quel giorno deve avere (anche due, es. mattina e sera): sostituiscono quelle in calendario. I giorni non citati non vengono toccati. Nei giorni con add_only=true metti solo le sedute da aggiungere; mai giorni con locked=true e add_only=false.",
+      description: PROPOSED_WORKOUTS_DESCRIPTION,
     },
+    plan_outline: planOutlineSchema,
   },
-  required: ["reply", "conversation_summary", "memories", "goal_update", "plan_summary", "remove_dates", "activity_updates", "workouts"],
+  required: ["reply", "conversation_summary", "memories", "goal_update", "plan_summary", "remove_dates", "activity_updates", "workouts", "plan_outline"],
 };
+
+/**
+ * How to write plan changes, shared by the chat and the analysis after a run:
+ * same calendar, same rules, same proposal confirmed by the athlete.
+ */
+const PLAN_EDIT_RULES = [
+  "- current_plan.calendar elenca giorno per giorno le sedute in calendario e le corse fatte. I giorni con locked=true (già corsi o con seduta completata) hanno sedute che NON si toccano mai. Se però hanno add_only=true (oggi o un giorno futuro) puoi aggiungere sedute: quelle che metti in workouts per quel giorno si sommano alle esistenti. Fallo solo se l'atleta chiede un'altra seduta quel giorno, mai per correggere quella già fatta.",
+  "- I giorni con past=true sono passati: una seduta rimasta lì non è stata fatta. Non puoi aggiungere sedute nel passato, ma puoi toglierla con remove_dates (fino a 14 giorni indietro): fallo quando l'atleta dice che l'ha saltata, o che la fa oggi/un altro giorno. 'Ieri non l'ho fatta, la faccio oggi' = la stessa seduta in workouts con la data di oggi + la data di ieri in remove_dates, e il resto della settimana riequilibrato se serve (niente due sedute dure di fila).",
+  "- In workouts metti SOLO i giorni nuovi o modificati. Non ripetere i giorni che restano uguali: quelli che non citi restano esattamente come sono. Per togliere le sedute di un giorno senza sostituirle metti la data in remove_dates.",
+  "- Un giorno può avere più sedute: mettile tutte in workouts con la stessa data, nell'ordine in cui si fanno. Le sedute che metti per un giorno sostituiscono tutte quelle già in calendario quel giorno: per aggiungere una seconda seduta a un giorno che ne ha già una, rimetti anche la prima invariata (salvo add_only).",
+  "- Due casi diversi, dichiarali sempre: (1) seduta divisa, cioè un'unica uscita spezzata in più allenamenti per comodità (es. riscaldamento e poi ripetute, caricati separati sull'orologio): chained=true dalla seconda seduta in poi; il carico e la fatica sono quelli di un'unica seduta, e la parte principale non ripete il riscaldamento. (2) doppia seduta, cioè due uscite distinte (es. easy al mattino e ripetute o forza la sera): chained=false e day_part per ciascuna; conta come due stimoli, con il recupero tra le due. Se l'atleta chiede una doppia, valuta carico e recupero come per ogni richiesta; non proporla di tua iniziativa se non serve.",
+  "- Dividere una seduta vale solo per i giorni che l'atleta indica (es. 'oggi dividi riscaldamento e ripetute' = solo oggi): le altre sedute restano intere, una per giorno. Salvalo come ricordo 'preference' solo se dice esplicitamente che lo vuole sempre (es. 'd'ora in poi'). Se chiede di riunire sedute divise, rimetti per quel giorno un'unica seduta con tutte le fasi in ordine (riscaldamento come fase warmup).",
+  "- Nel calendario ogni seduta riporta order, part e chained: rispetta i legami esistenti quando modifichi un giorno.",
+  "- Date in Europe/Rome, da meta.today fino al massimo a un anno. Non c'è un orizzonte fisso: decidi tu quanti giorni toccare in base alla richiesta, alla fase e all'obiettivo (pochi giorni, qualche settimana o fino alla gara). Oltre le prime 4 settimane current_plan.calendar elenca solo i giorni con sedute o corse: un giorno che manca è di riposo. Le modifiche non si applicano da sole: l'atleta le conferma nell'interfaccia. Se non servono modifiche, workouts e remove_dates vuoti e plan_summary null.",
+  "- Quando crei o modifichi una seduta segui la metodologia e scala passi e volumi sui dati reali. Preserva riposo e progressività. Per easy/recovery/long la HR è il vincolo principale; se la calibrazione mostra un passo troppo duro, rallentalo invece di riproporlo.",
+  "- Una gara obiettivo NON è necessaria. Senza obiettivo attivo o con un obiettivo senza data allena per migliorare in modo continuativo sulle distanze lunghe (o sulla distanza dell'obiettivo) seguendo i blocchi aperti della metodologia: non chiedere di fissare una gara e non introdurre tapering.",
+  "- Per ogni workout proposto compila sempre description e focus. Ogni seduta deve essere comprensibile senza gergo: description inizia con la spiegazione pratica dell'intera seduta con numeri reali (nelle sedute di qualità: riscaldamento, cosa fare in ogni ripetuta e a che passo, come recuperare — camminando o corricchiando — e quante volte, defaticamento; nelle easy, nei lunghi e nei recuperi solo la parte continua ed eventuali allunghi), poi l'obiettivo fisiologico o tecnico e perché serve ora. focus: su cosa concentrarsi, segnali da osservare, come adattarsi se passo, HR o sensazioni non tornano. Ogni label degli step dice come correre quella fase.",
+  "- workout_steps sempre completi e già espansi: nelle sedute di qualità riscaldamento, ogni singola ripetuta, ogni recupero (con variant jog o walk), sprint con variant sprint, parte continua, defaticamento. Easy, lunghi e recuperi senza riscaldamento né defaticamento: una fase continua al passo easy ed eventuali allunghi.",
+].join("\n");
+
+/** Long plans: detail for four weeks, then a weekly outline the app expands. */
+const PLAN_HORIZON_RULE =
+  "- Piani lunghi: in workouts metti sedute dettagliate al massimo per i primi 28 giorni da meta.today. Se il periodo da pianificare va oltre (es. fino alla gara), compila plan_outline con una riga per ogni settimana successiva fino alla fine del periodo: week_start è il lunedì, focus dice fase e scopo della settimana, sessions elenca le sedute in breve (giorno, tipo, volume, passo o ripetute: es. 'mar easy 8 km; gio 5×1000 a 4:30; dom lungo 20 km'). L'app trasforma ogni settimana in sedute complete con le stesse regole e mette tutto in un'unica proposta. Una settimana descritta è pianificata per intero: i giorni senza seduta diventano riposo. Nella reply riassumi l'intero percorso (blocchi, scarichi, avvicinamento gara), non le singole sedute lontane. plan_outline vuoto se non pianifichi oltre i 28 giorni.";
 
 /**
  * Chat prompt in three parts for the provider cache (lib/ai/prompt-cache.ts):
@@ -485,20 +545,10 @@ export function buildCoachPrompt(context: { stable: string; variable: string }, 
     "- reply: 3-6 frasi, prima la decisione poi il perché. Se proponi modifiche, descrivi a parole semplici solo le sedute che cambiano.",
     "",
     "# Modificare il piano",
-    "- current_plan.calendar elenca giorno per giorno le sedute in calendario e le corse fatte. I giorni con locked=true (già corsi o con seduta completata) hanno sedute che NON si toccano mai. Se però hanno add_only=true (oggi o un giorno futuro) puoi aggiungere sedute: quelle che metti in workouts per quel giorno si sommano alle esistenti. Fallo solo se l'atleta chiede un'altra seduta quel giorno, mai per correggere quella già fatta.",
-    "- I giorni con past=true sono passati: una seduta rimasta lì non è stata fatta. Non puoi aggiungere sedute nel passato, ma puoi toglierla con remove_dates (fino a 14 giorni indietro): fallo quando l'atleta dice che l'ha saltata, o che la fa oggi/un altro giorno. 'Ieri non l'ho fatta, la faccio oggi' = la stessa seduta in workouts con la data di oggi + la data di ieri in remove_dates, e il resto della settimana riequilibrato se serve (niente due sedute dure di fila).",
-    "- In workouts metti SOLO i giorni nuovi o modificati. Non ripetere i giorni che restano uguali: quelli che non citi restano esattamente come sono. Per togliere le sedute di un giorno senza sostituirle metti la data in remove_dates.",
-    "- Un giorno può avere più sedute: mettile tutte in workouts con la stessa data, nell'ordine in cui si fanno. Le sedute che metti per un giorno sostituiscono tutte quelle già in calendario quel giorno: per aggiungere una seconda seduta a un giorno che ne ha già una, rimetti anche la prima invariata (salvo add_only).",
-    "- Due casi diversi, dichiarali sempre: (1) seduta divisa, cioè un'unica uscita spezzata in più allenamenti per comodità (es. riscaldamento e poi ripetute, caricati separati sull'orologio): chained=true dalla seconda seduta in poi; il carico e la fatica sono quelli di un'unica seduta, e la parte principale non ripete il riscaldamento. (2) doppia seduta, cioè due uscite distinte (es. easy al mattino e ripetute o forza la sera): chained=false e day_part per ciascuna; conta come due stimoli, con il recupero tra le due. Se l'atleta chiede una doppia, valuta carico e recupero come per ogni richiesta; non proporla di tua iniziativa se non serve.",
-    "- Dividere una seduta vale solo per i giorni che l'atleta indica (es. 'oggi dividi riscaldamento e ripetute' = solo oggi): le altre sedute restano intere, una per giorno. Salvalo come ricordo 'preference' solo se dice esplicitamente che lo vuole sempre (es. 'd'ora in poi'). Se chiede di riunire sedute divise, rimetti per quel giorno un'unica seduta con tutte le fasi in ordine (riscaldamento come fase warmup).",
-    "- Nel calendario ogni seduta riporta order, part e chained: rispetta i legami esistenti quando modifichi un giorno.",
+    PLAN_EDIT_RULES,
     "- Rispetta il perimetro richiesto: 'cambia solo gli ultimi due allenamenti della settimana' = solo quei due giorni; 'la settimana prossima' = solo i giorni da lunedì a domenica della settimana successiva a quella di meta.today. Se pensi che serva cambiare anche un altro giorno (es. per non avere due sedute dure di fila), dillo nella reply e includilo solo se è davvero necessario.",
     "- Se l'atleta chiede di rifare il piano da zero, proponi tutte le sedute del periodo richiesto e metti in remove_dates i giorni che diventano riposo.",
-    "- Date in Europe/Rome, tra meta.today e i 27 giorni successivi. Le modifiche non si applicano da sole: l'atleta le conferma nell'interfaccia. Se il messaggio non richiede modifiche, workouts e remove_dates vuoti e plan_summary null.",
-    "- Quando crei o modifichi una seduta segui la metodologia e scala passi e volumi sui dati reali. Preserva riposo e progressività. Per easy/recovery/long la HR è il vincolo principale; se la calibrazione mostra un passo troppo duro, rallentalo invece di riproporlo.",
-    "- Una gara obiettivo NON è necessaria. Senza obiettivo attivo o con un obiettivo senza data allena per migliorare in modo continuativo sulle distanze lunghe (o sulla distanza dell'obiettivo) seguendo i blocchi aperti della metodologia: non chiedere di fissare una gara e non introdurre tapering.",
-    "- Per ogni workout proposto compila sempre description e focus. Ogni seduta deve essere comprensibile senza gergo: description inizia con la spiegazione pratica dell'intera seduta con numeri reali (nelle sedute di qualità: riscaldamento, cosa fare in ogni ripetuta e a che passo, come recuperare — camminando o corricchiando — e quante volte, defaticamento; nelle easy, nei lunghi e nei recuperi solo la parte continua ed eventuali allunghi), poi l'obiettivo fisiologico o tecnico e perché serve ora. focus: su cosa concentrarsi, segnali da osservare, come adattarsi se passo, HR o sensazioni non tornano. Ogni label degli step dice come correre quella fase.",
-    "- workout_steps sempre completi e già espansi: nelle sedute di qualità riscaldamento, ogni singola ripetuta, ogni recupero (con variant jog o walk), sprint con variant sprint, parte continua, defaticamento. Easy, lunghi e recuperi senza riscaldamento né defaticamento: una fase continua al passo easy ed eventuali allunghi.",
+    PLAN_HORIZON_RULE,
     "",
     "# Corse già registrate",
     "- Le corse sono in history.detailed_21d (con id). Se l'atleta dice che una corsa non va considerata (si è sentito male, l'ha interrotta, è un file doppio o sbagliato) metti in activity_updates exclude con il motivo: la corsa resta visibile ma esce da totali e carico. Se dice che è stata regolare o chiede di rimetterla, restore. Se dichiara quanto è stata dura, annotate con rpe.",
@@ -528,4 +578,93 @@ export function buildCoachPrompt(context: { stable: string; variable: string }, 
       userMessage,
     ].join("\n"),
   };
+}
+
+// ── Plan changes proposed after a run ─────────────────────────────────────
+
+/**
+ * The analysis of a run with the same proposal fields as the chat: the coach
+ * may propose changes to the coming days, which the athlete confirms in the app.
+ */
+export const evaluationWithPlanSchema: Schema = {
+  ...evaluationSchema,
+  properties: {
+    ...evaluationSchema.properties,
+    plan_summary: {
+      type: Type.STRING,
+      nullable: true,
+      description: "Solo se proponi modifiche al piano: una o due frasi per l'atleta su cosa cambia e perché, legate a questa corsa. null se il piano resta com'è (il caso normale).",
+    },
+    remove_dates: removeDatesSchema,
+    workouts: {
+      ...planSchema.properties!.workouts,
+      description: `${PROPOSED_WORKOUTS_DESCRIPTION} Vuoto se il piano resta com'è (il caso normale).`,
+    },
+  },
+  required: [...(evaluationSchema.required ?? []), "plan_summary", "remove_dates", "workouts"],
+};
+
+/** Proposal fields of the analysis; anything odd becomes "no proposal". */
+export const evaluationProposalZod = z.object({
+  plan_summary: z.string().trim().min(1).nullable().catch(null).default(null),
+  remove_dates: removeDatesZod,
+  workouts: proposedWorkoutsZod,
+});
+
+export type EvaluationProposal = z.infer<typeof evaluationProposalZod>;
+
+/** When the analysis of a run proposes plan changes: rarely, on a clear trigger. */
+export const EVALUATION_PLAN_RULES = [
+  "# Proporre modifiche al piano",
+  "- Di norma NON proponi modifiche: workouts e remove_dates vuoti, plan_summary null. Proponile solo se questa corsa le rende davvero necessarie per i prossimi giorni: dolore, fastidi o malessere; fatica netta (overreaching, RPE molto alto su una seduta facile, recupero scarso); seduta chiave saltata, interrotta o fatta in un altro giorno (riequilibra le prossime sedute: niente due sedute dure di fila); ritmi nettamente e ripetutamente troppo duri per le zone (rallenta i target delle prossime sedute dello stesso tipo); progressi netti e ripetuti che giustificano target più ambiziosi.",
+  "- Tocca solo i giorni che servono, di solito i prossimi 3-10. Non rifare il piano: se serve cambiare direzione dillo nella summary e invita l'atleta a parlarne in chat.",
+  "- Rileggi conversation.proposals: non duplicare una proposta ancora in attesa sugli stessi giorni e non riproporre ciò che l'atleta ha rifiutato senza un motivo nuovo.",
+  "- La summary resta la valutazione della corsa; se proponi modifiche chiudila con una frase che lo dice. plan_summary spiega all'atleta cosa cambia e perché.",
+  PLAN_EDIT_RULES,
+].join("\n");
+
+// ── Expansion of a long plan ─────────────────────────────────────────────
+
+export const planExpansionSchema: Schema = {
+  type: Type.OBJECT,
+  properties: {
+    workouts: {
+      ...planSchema.properties!.workouts,
+      description: "Tutte le sedute del periodo indicato, giorno per giorno. I giorni senza seduta sono di riposo.",
+    },
+  },
+  required: ["workouts"],
+};
+
+export const planExpansionSchemaZod = z.object({ workouts: proposedWorkoutsZod });
+
+/**
+ * Expands some weeks of the outline into detailed sessions. Same instructions
+ * and stable context as the chat (same cache prefix), with an internal request
+ * in place of the athlete's message.
+ */
+export function buildPlanExpansionPrompt(
+  context: { stable: string; variable: string },
+  input: {
+    request: string;
+    planSummary: string;
+    from: string;
+    to: string;
+    weeks: Array<{ week_start: string; focus: string; sessions: string }>;
+    /** Sessions just before `from`, in short, for continuity. */
+    before: string[];
+  },
+  locale: Locale = DEFAULT_LOCALE,
+): PromptParts {
+  const message = [
+    "RICHIESTA INTERNA DELL'APP, non un messaggio dell'atleta.",
+    `Stai completando il piano lungo che hai appena proposto. Richiesta dell'atleta: «${input.request.slice(0, 1500)}». Sintesi della proposta: ${input.planSummary}`,
+    `Trasforma in sedute complete SOLO i giorni dal ${input.from} al ${input.to} (inclusi), seguendo la traccia settimanale che hai scritto:`,
+    ...input.weeks.map((week) => `- settimana dal ${week.week_start}: ${week.focus} — ${week.sessions}`),
+    input.before.length
+      ? `Ultime sedute già decise prima del ${input.from}: ${input.before.join("; ")}.`
+      : "",
+    "Metti tutte le sedute di quei giorni (i giorni senza seduta diventano riposo), nessuna data fuori dal periodo. Valgono le solite regole: description e focus sempre compilati, workout_steps completi ed espansi, passi e FC scalati sui dati reali, progressione e scarichi come da traccia e metodologia. Restituisci solo workouts.",
+  ].filter(Boolean).join("\n");
+  return buildCoachPrompt(context, message, locale);
 }

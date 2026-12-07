@@ -52,6 +52,11 @@ export function planCalendar(input: {
   workouts: Array<{ date: string; type: WorkoutType; status: string; target_distance_m: number | null; target_duration_s: number | null; workout_steps?: WorkoutStepInput[] | null; day_order?: number | null; day_part?: DayPart | null; chained?: boolean | null }>;
   /** Activities with the day already in Europe/Rome. */
   activities: Array<{ day: string; sport: string; distance_m: number; seconds: number }>;
+  /**
+   * After this day only days with sessions or runs are listed: a long plan
+   * stays compact (a day missing from the list is a rest day).
+   */
+  compactAfter?: string;
 }): CalendarDay[] {
   const { today, from, to } = input;
   const thisMonday = mondayOf(today);
@@ -59,6 +64,7 @@ export function planCalendar(input: {
   for (let date = from; date <= to; date = addDays(date, 1)) {
     const planned = sortByDayOrder(input.workouts.filter((w) => w.date === date));
     const done = input.activities.filter((a) => a.day === date);
+    if (input.compactAfter && date > input.compactAfter && !planned.length && !done.length) continue;
     const offset = Math.round((Date.parse(`${mondayOf(date)}T12:00:00Z`) - Date.parse(`${thisMonday}T12:00:00Z`)) / (7 * 86_400_000));
     const locked = done.some((a) => a.sport === "running") || planned.some((w) => w.status === "completed");
     days.push({

@@ -10,6 +10,7 @@ import type { DayPart, WorkoutStepInput, WorkoutType } from "@/lib/types";
 import { numberDaySessions, sortByDayOrder } from "./day-sessions.ts";
 import { estimateWorkout } from "../workout-estimate.ts";
 import { stepVariant, workoutHeadline } from "../workout-guide.ts";
+import { mondayOf } from "../local-date.ts";
 
 export interface PlanDayWorkout {
   date: string;
@@ -181,4 +182,17 @@ export function planProposalDiff<W extends PlanDayWorkout>(input: {
     locked: [...locked].sort(),
     added: [...added].sort(),
   };
+}
+
+/** Above this many days a proposal is shown week by week. */
+export const PROPOSAL_WEEK_GROUPING_FROM = 10;
+
+/** Changes grouped by week (Monday), in date order, for long proposals. */
+export function changesByWeek<C extends { date: string }>(changes: C[]): Array<{ week: string; changes: C[] }> {
+  const weeks = new Map<string, C[]>();
+  for (const change of [...changes].sort((a, b) => a.date.localeCompare(b.date))) {
+    const week = mondayOf(change.date);
+    weeks.set(week, [...(weeks.get(week) ?? []), change]);
+  }
+  return [...weeks].map(([week, list]) => ({ week, changes: list }));
 }

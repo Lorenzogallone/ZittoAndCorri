@@ -17,15 +17,12 @@ import {
 } from "@/lib/ai/prompt";
 import { generalGoalName } from "@/lib/goals";
 import { aiErrorMessage, generateAi } from "@/lib/ai/llm";
-import { DAY_PARTS, WORKOUT_TYPES, type CoachMessage, type PlanProposal, type ProposedWorkout } from "@/lib/types";
-import { normalizeWorkoutSteps } from "@/lib/workout-steps";
-import { withoutEasyWarmups } from "@/lib/plan/easy-steps";
-import { insertPlanProposal } from "@/lib/plan/proposals";
-import { diffAgainstCalendar } from "@/lib/plan/proposal-calendar";
+import type { CoachMessage, PlanProposal } from "@/lib/types";
+import { expandPlanOutline, isIsoDate, prepareCoachProposal, saveCoachProposal } from "@/lib/plan/coach-proposal";
+import { sumUsage } from "@/lib/ai/usage";
 import { NEW_SESSION } from "@/lib/coach-session";
 import { markSendError } from "@/lib/coach-failures";
 import { proposalExpiry, proposalExpiryText } from "@/lib/plan/proposal-expiry";
-import { discardedPlanNote, workoutDiscardReason, type DiscardReason } from "@/lib/plan/proposal-notes";
 import { romeDay } from "@/lib/local-date";
 import type { Locale, Translator } from "@/i18n/config";
 
@@ -42,42 +39,6 @@ function dateShift(iso: string, days: number): string {
   return new Date(new Date(`${iso}T12:00:00Z`).getTime() + days * 86_400_000)
     .toISOString()
     .slice(0, 10);
-}
-
-function isIsoDate(value: string): boolean {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
-  const parsed = new Date(`${value}T12:00:00Z`);
-  return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
-}
-
-function cleanWorkout(
-  workout: ProposedWorkout,
-  start: string,
-  end: string,
-  goalId: string | null,
-) {
-  const date = workout.date.slice(0, 10);
-  if (!isIsoDate(date) || date < start || date > end || !WORKOUT_TYPES.includes(workout.type)) return null;
-  const positive = (value: number | null) =>
-    typeof value === "number" && Number.isFinite(value) && value > 0 ? Math.round(value) : null;
-  const hr = positive(workout.target_hr_bpm);
-  const workoutSteps = withoutEasyWarmups(workout.type, normalizeWorkoutSteps(workout.workout_steps));
-  if (!workoutSteps.length) return null;
-  return {
-    goal_id: goalId,
-    date,
-    type: workout.type,
-    target_distance_m: positive(workout.target_distance_m),
-    target_pace_s_km: positive(workout.target_pace_s_km),
-    target_duration_s: positive(workout.target_duration_s),
-    target_hr_bpm: hr != null && hr >= 80 && hr <= 220 ? hr : null,
-    workout_steps: workoutSteps,
-    description: workout.description?.trim() || null,
-    focus: workout.focus?.trim() || null,
-    // Order within the day and linkage are normalized when compared with the calendar.
-    day_part: workout.day_part && DAY_PARTS.includes(workout.day_part) ? workout.day_part : null,
-    chained: workout.chained === true,
-  };
 }
 
 type GoalUpdate = NonNullable<CoachResponse["goal_update"]>;
@@ -135,11 +96,6 @@ async function applyGoalUpdate(
   return goal.id;
 }
 
-/** Window in which the coach can propose changes: 4 weeks from today. */
-const PROPOSAL_WINDOW_DAYS = 28;
-/** How many days back a run-less session can be removed (moved or skipped). */
-const REMOVE_LOOKBACK_DAYS = 14;
-
 type ActivityUpdate = CoachResponse["activity_updates"][number];
 
 /**
@@ -180,10 +136,6 @@ async function applyActivityUpdates(
     if (data) applied += 1;
   }
   return applied;
-}
-
-function dayLabel(iso: string): string {
-  return new Date(`${iso}T12:00:00Z`).toLocaleDateString("it-IT", { weekday: "long", day: "numeric", timeZone: "UTC" });
 }
 
 /**
@@ -357,8 +309,9 @@ async function runCoachTurn(
       .filter((message) => message.id !== sourceMessageId);
     // Invalid reply (JSON or structure) or transient error: one automatic
     // retry, then the error (lib/ai/llm.ts, lib/ai/retry.ts).
+    const coachContext = serializeCoachContext(context);
     const { data: parsed, usage } = await generateAi<ParsedCoachResponse>(
-      buildCoachPrompt(serializeCoachContext(context), userText, locale),
+      buildCoachPrompt(coachContext, userText, locale),
       coachResponseSchema,
       ai,
       "coach",
@@ -367,7 +320,6 @@ async function runCoachTurn(
     );
     const { result, rawWorkouts, rawRemoveDates } = parsed;
     const start = context.meta.today;
-    const end = dateShift(start, PROPOSAL_WINDOW_DAYS - 1);
     let goalId = context.goal?.id ?? null;
     if (result.goal_update) {
       const updated = await applyGoalUpdate(admin, userId, result.goal_update, start);
@@ -378,27 +330,34 @@ async function runCoachTurn(
       revalidatePath("/activities");
       revalidatePath("/profile");
     }
+    // Long plan: the weekly outline becomes detailed sessions (lib/plan/horizon.ts).
+    const expansion = result.plan_outline.length
+      ? await expandPlanOutline({
+          context: coachContext,
+          ai,
+          locale,
+          today: start,
+          request: userText,
+          planSummary: result.plan_summary?.trim() || result.reply.slice(0, 600),
+          outline: result.plan_outline,
+          detailed: result.workouts,
+          plannedDates: context.current_plan.calendar.filter((day) => day.planned.length > 0).map((day) => day.date),
+          deadlineAt,
+        })
+      : null;
     // Sessions discarded by validation: reported in chat in one line, not silently.
-    const discarded: DiscardReason[] = Array.from({ length: Math.max(0, rawWorkouts - result.workouts.length) }, () => "invalid" as const);
-    const proposed = result.workouts.flatMap((workout) => {
-      const cleaned = cleanWorkout(workout, start, end, goalId);
-      if (cleaned) return [cleaned];
-      discarded.push(workoutDiscardReason(workout, start, end, WORKOUT_TYPES, normalizeWorkoutSteps(workout.workout_steps).length) ?? "no_steps");
-      return [];
+    const prepared = await prepareCoachProposal(admin, {
+      userId,
+      today: start,
+      goalId,
+      workouts: [...result.workouts, ...(expansion?.workouts ?? [])],
+      rawWorkouts: rawWorkouts + (expansion?.rawWorkouts ?? 0),
+      removeDates: [...result.remove_dates, ...(expansion?.removeDates ?? [])],
+      rawRemoveDates: rawRemoveDates + (expansion?.removeDates.length ?? 0),
     });
-    const removeDates = result.remove_dates.filter(isIsoDate);
-    const discardedNote = discardedPlanNote({ workouts: discarded, removeDates: Math.max(0, rawRemoveDates - removeDates.length) });
-
-    // Only what really changes, never past or already-run days.
-    const diff = await diffAgainstCalendar(admin, userId, start, end, proposed, removeDates, REMOVE_LOOKBACK_DAYS);
-    // Without plan_summary the proposal must not be lost: generic summary.
-    const planSummary = result.plan_summary?.trim() || "Modifiche al piano proposte dal coach.";
-    const hasProposal = diff.touched.length > 0;
-    const lockedNote = diff.locked.length
-      ? `\n\n_Non ho toccato ${diff.locked.map(dayLabel).join(", ")}: ${diff.locked.length === 1 ? "è un giorno già corso o troppo indietro" : "sono giorni già corsi o troppo indietro"}._`
-      : proposed.length && !diff.touched.length
-        ? "\n\n_Nessuna modifica da confermare: il piano di quei giorni è già così._"
-        : "";
+    const hasProposal = prepared.diff.touched.length > 0;
+    const notes = [prepared.note, expansion?.note ?? ""].filter(Boolean).join("\n\n");
+    const totalUsage = expansion?.usage.length ? sumUsage([usage, ...expansion.usage]) : usage;
 
     const { data: assistant, error: assistantError } = await admin
       .from("coach_messages")
@@ -406,10 +365,10 @@ async function runCoachTurn(
         user_id: userId,
         role: "assistant",
         kind: hasProposal ? "plan_proposal" : "chat",
-        content: result.reply + lockedNote + (discardedNote ? `\n\n${discardedNote}` : ""),
+        content: result.reply + (notes ? `\n\n${notes}` : ""),
         job_id: jobId,
         // Prompt and reply cost, shown under the two chat messages.
-        metadata: { ai_usage: usage, reply_to: sourceMessageId },
+        metadata: { ai_usage: totalUsage, reply_to: sourceMessageId },
       })
       .select("id")
       .single<{ id: string }>();
@@ -455,16 +414,7 @@ async function runCoachTurn(
     }
 
     if (hasProposal) {
-      const proposalId = await insertPlanProposal(admin, {
-        userId,
-        summary: planSummary,
-        touched: diff.touched,
-        workouts: diff.workouts,
-        removeDates: diff.removeDates,
-        changes: diff.changes,
-        sourceMessageId,
-      });
-      await admin.from("coach_messages").update({ plan_proposal_id: proposalId }).eq("id", assistant.id);
+      await saveCoachProposal(admin, { userId, summary: result.plan_summary, prepared, sourceMessageId, messageId: assistant.id });
     }
 
     await admin.from("coach_state").upsert({

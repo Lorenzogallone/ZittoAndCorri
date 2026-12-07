@@ -22,6 +22,7 @@ import { getZeppDashboard } from "@/lib/zepp/data";
 import { getEffectiveHrConfig } from "@/lib/zepp/effective-hr";
 import { intervalsOneLine } from "@/lib/intervals-text";
 import { planCalendar, type CalendarDay } from "@/lib/ai/plan-calendar";
+import { CALENDAR_FULL_DAYS, calendarEnd, planLimit } from "@/lib/plan/horizon";
 import { currentSession } from "@/lib/coach-session";
 import { withoutFailedMessages } from "@/lib/coach-failures";
 import { withProposalExpiry } from "@/lib/plan/proposal-expiry";
@@ -254,7 +255,10 @@ export interface AiContextEnvelope {
   };
   pace_hr_calibration: Array<PaceCalibrationEntry & { origin: "derived" }> | null;
   current_plan: {
-    /** From 7 days ago to 27 days ahead, day by day, with the locked days. */
+    /**
+     * From 7 days ago to the last planned session (at least 27 days ahead), with
+     * the locked days; after the first four weeks only days with something.
+     */
     calendar: CalendarDay[];
     /** Full detail of the sessions in the next 14 days. */
     upcoming_14d: PlannedWorkout[];
@@ -465,7 +469,9 @@ export async function buildAiContext(
   const since14 = shiftDate(today, -13);
   const until14 = shiftDate(today, 13);
   const calendarFrom = shiftDate(today, -7);
-  const calendarTo = shiftDate(today, 27);
+  // The whole future plan, within the year (lib/plan/horizon.ts): the coach must
+  // see week 10 of a plan it wrote to change or extend it.
+  const planTo = planLimit(today);
 
   const [
     { data: authUserData, error: authUserError },
@@ -483,7 +489,7 @@ export async function buildAiContext(
     supabase.from("profiles").select("birthdate, max_hr, resting_hr").eq("id", userId).maybeSingle<Pick<Profile, "birthdate" | "max_hr" | "resting_hr">>(),
     supabase.from("goals").select("id, race_name, race_date, distance_m, target_time_s").eq("user_id", userId).eq("is_active", true).maybeSingle<Pick<Goal, "id" | "race_name" | "race_date" | "distance_m" | "target_time_s">>(),
     contextActivities(supabase, userId, since90),
-    supabase.from("planned_workouts").select("*").eq("user_id", userId).gte("date", since14).lte("date", calendarTo).order("date").returns<PlannedWorkout[]>(),
+    supabase.from("planned_workouts").select("*").eq("user_id", userId).gte("date", since14).lte("date", planTo).order("date").returns<PlannedWorkout[]>(),
     supabase.from("coach_memories").select("id, category, content, valid_from, valid_until, source, source_message_id, confidence").eq("user_id", userId).eq("is_active", true).or(`valid_until.is.null,valid_until.gte.${today}`).order("created_at").returns<Array<Pick<CoachMemory, "id" | "category" | "content" | "valid_from" | "valid_until" | "source" | "source_message_id" | "confidence">>>(),
     supabase.from("coach_messages").select("id, role, kind, content, created_at, plan_proposal_id, metadata").eq("user_id", userId).neq("kind", "activity_feedback").order("created_at", { ascending: false }).limit(80).returns<Array<Pick<CoachMessage, "id" | "role" | "kind" | "content" | "created_at" | "plan_proposal_id" | "metadata">>>(),
     supabase.from("coach_state").select("conversation_summary").eq("user_id", userId).maybeSingle<{ conversation_summary: string | null }>(),
@@ -513,10 +519,12 @@ export async function buildAiContext(
   const plan = planRows ?? [];
   const recent = plan.filter((w) => w.date < today).map((w) => ({ date: w.date, type: w.type, status: w.status }));
   const upcoming = plan.filter((w) => w.date >= today && w.date <= until14);
+  const calendarTo = calendarEnd(today, plan.map((w) => w.date));
   const calendar = planCalendar({
     today,
     from: calendarFrom,
     to: calendarTo,
+    compactAfter: shiftDate(today, CALENDAR_FULL_DAYS - 1),
     workouts: plan.filter((w) => w.date >= calendarFrom),
     activities: acts
       .filter((a) => romeDate(new Date(a.started_at)) >= calendarFrom)
