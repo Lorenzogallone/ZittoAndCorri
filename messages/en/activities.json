@@ -240,13 +240,20 @@
     "zoomOut": "Zoom out"
   },
   "overlay": {
-    "groupAria": "Series on the chart",
     "chartAria": "Trend over time: {series}",
     "series": {
       "hr": "Heart rate",
       "pace": "Pace",
       "elevation": "Elevation",
       "cadence": "Cadence"
+    },
+    "average": "Average",
+    "at": "At {time}",
+    "unit": {
+      "pace": "/km",
+      "hr": "bpm",
+      "cadence": "spm",
+      "elevation": "m"
     }
   },
   "charts": {

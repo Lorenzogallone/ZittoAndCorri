@@ -240,13 +240,20 @@
     "zoomOut": "Riduci"
   },
   "overlay": {
-    "groupAria": "Serie nel grafico",
     "chartAria": "Andamento nel tempo: {series}",
     "series": {
       "hr": "Cuore",
       "pace": "Passo",
       "elevation": "Quota",
       "cadence": "Cadenza"
+    },
+    "average": "Media",
+    "at": "Al minuto {time}",
+    "unit": {
+      "pace": "/km",
+      "hr": "bpm",
+      "cadence": "spm",
+      "elevation": "m"
     }
   },
   "charts": {
