@@ -1,9 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { useTranslations } from "next-intl";
-import { mapView, type MapTile } from "@/lib/route-path";
+import { mapView } from "@/lib/route-path";
 import { PACE_SCALE, pointSpeedColors } from "@/lib/metrics/pace-colors";
 import { useSegmentSelection, useTrendCursor } from "@/components/activity/segment-selection";
 import type { RoutePart } from "@/components/activity-map-client";
@@ -12,39 +12,14 @@ import type { GpsPoint } from "@/lib/types";
 
 // Interactive (WebGL) map by default, but only when the card is on screen
 // and with limited memory: on standalone iOS a heavy map makes the PWA
-// reload. Below it sits a static preview (raster tiles and route) that shows
-// immediately and stays if WebGL fails to start.
+// reload. Below it sits a static preview (the route on a plain background,
+// same Web Mercator projection) that shows immediately and stays if WebGL
+// fails to start. No raster tiles: no free keyless source has a dark variant
+// at @2x, and CARTO's now answer with an «API key required» watermark.
 const ActivityMapClient = dynamic(() => import("@/components/activity-map-client"), { ssr: false });
 
 const W = 340;
 const H = 210;
-
-/** Dark theme active: class forced on <html>, otherwise system preference. */
-function subscribeTheme(onChange: () => void) {
-  const media = window.matchMedia("(prefers-color-scheme: dark)");
-  const observer = new MutationObserver(onChange);
-  observer.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
-  media.addEventListener("change", onChange);
-  return () => {
-    observer.disconnect();
-    media.removeEventListener("change", onChange);
-  };
-}
-
-function isDarkTheme(): boolean {
-  const root = document.documentElement;
-  if (root.classList.contains("dark")) return true;
-  if (root.classList.contains("light")) return false;
-  return window.matchMedia("(prefers-color-scheme: dark)").matches;
-}
-
-/** Null on the server: tiles arrive after hydration, the route right away. */
-function useDarkTheme(): boolean | null {
-  return useSyncExternalStore(subscribeTheme, isDarkTheme, () => null);
-}
-
-const tileUrl = (tile: MapTile, dark: boolean) =>
-  `https://${"abcd"[(tile.x + tile.y) % 4]}.basemaps.cartocdn.com/${dark ? "dark_all" : "light_all"}/${tile.z}/${tile.x}/${tile.y}@2x.png`;
 
 /** Mounts the WebGL map when the box is near the screen. */
 function useNearViewport<T extends Element>() {
@@ -66,7 +41,6 @@ function useNearViewport<T extends Element>() {
 export function RoutePreview({ gps }: { gps: GpsPoint[] }) {
   const t = useTranslations("activities.map");
   const tl = useTranslations("labels");
-  const dark = useDarkTheme();
   const [ref, near] = useNearViewport<HTMLDivElement>();
   const [failed, setFailed] = useState(false);
   const onFail = useCallback(() => setFailed(true), []);
@@ -97,7 +71,7 @@ export function RoutePreview({ gps }: { gps: GpsPoint[] }) {
     return lo > 0 && realCursor - gps[lo - 1].t < gps[lo].t - realCursor ? lo - 1 : lo;
   }, [gps, realCursor]);
   if (!view) return null;
-  const { points, tiles } = view;
+  const { points } = view;
   const colors = parts ? null : pointSpeedColors(gps);
   const partAt = (t: number) => parts?.find((part) => t >= part.start && t < part.end) ?? null;
   const path = (slice: Array<[number, number]>) => slice.map(([x, y], i) => `${i ? "L" : "M"}${x.toFixed(1)},${y.toFixed(1)}`).join(" ");
@@ -129,21 +103,6 @@ export function RoutePreview({ gps }: { gps: GpsPoint[] }) {
   return (
     <div ref={ref} className="surface relative w-full overflow-hidden" role="region" aria-label={t("preview")}>
       <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="xMidYMid slice" className="block h-auto w-full bg-muted/40 lg:h-96" aria-hidden>
-        {dark != null && (
-          <g aria-hidden>
-            {tiles.map((tile) => (
-              <image
-                key={`${tile.z}/${tile.x}/${tile.y}`}
-                href={tileUrl(tile, dark)}
-                x={tile.left}
-                y={tile.top}
-                width={tile.size + 0.5}
-                height={tile.size + 0.5}
-                preserveAspectRatio="none"
-              />
-            ))}
-          </g>
-        )}
         {/* Border in the card colour: the route stays readable over roads and labels. */}
         <path d={outline} fill="none" stroke="var(--card)" strokeOpacity={0.85} strokeWidth={7} strokeLinecap="round" strokeLinejoin="round" />
         {pieces.map((piece, index) => (
@@ -196,7 +155,6 @@ export function RoutePreview({ gps }: { gps: GpsPoint[] }) {
           {t("fast")}
         </span>
       )}
-      <span className="pointer-events-none absolute bottom-1 right-2 text-micro text-muted-foreground/80">© OpenStreetMap © CARTO</span>
     </div>
   );
 }

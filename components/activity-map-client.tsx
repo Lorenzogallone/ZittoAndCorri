@@ -33,6 +33,17 @@ export interface RoutePart {
   color: string;
 }
 
+/** Credits required by OpenFreeMap, OpenMapTiles and OpenStreetMap (attributionControl is off). */
+function MapCredits() {
+  return (
+    <span className="absolute bottom-1 right-2 max-w-[45%] text-right text-micro leading-tight text-muted-foreground/80">
+      <a href="https://openfreemap.org" target="_blank" rel="noreferrer">OpenFreeMap</a>{" "}
+      <a href="https://www.openmaptiles.org/" target="_blank" rel="noreferrer">© OpenMapTiles</a>{" "}
+      <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">© OpenStreetMap</a>
+    </span>
+  );
+}
+
 export default function ActivityMapClient({ gpsSeries, embedded = false, onFail, parts = null, selected = null, cursor = null }: ActivityMapClientProps) {
   const t = useTranslations("activities.map");
   const touchHelp = t("touchHelp");
@@ -58,9 +69,8 @@ export default function ActivityMapClient({ gpsSeries, embedded = false, onFail,
         ? false
         : window.matchMedia("(prefers-color-scheme: dark)").matches;
 
-    const styleUrl = isDarkTheme
-      ? "https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json"
-      : "https://tiles.openfreemap.org/styles/positron";
+    // OpenFreeMap: free, no key, commercial use allowed (CARTO now wants a key).
+    const styleUrl = `https://tiles.openfreemap.org/styles/${isDarkTheme ? "dark" : "positron"}`;
 
     // Initialize MapLibre Map
     // Contained memory: on iOS in a PWA a heavy WebGL map makes the page reload.
@@ -236,6 +246,7 @@ export default function ActivityMapClient({ gpsSeries, embedded = false, onFail,
     return (
       <div className={`absolute inset-0 transition-opacity duration-300 motion-reduce:transition-none ${mapLoaded ? "opacity-100" : "pointer-events-none opacity-0"}`}>
         <div ref={mapContainerRef} className="h-full w-full" />
+        <MapCredits />
       </div>
     );
   }
@@ -249,6 +260,7 @@ export default function ActivityMapClient({ gpsSeries, embedded = false, onFail,
         </div>
       )}
       <div ref={mapContainerRef} className="w-full h-full" />
+      {mapLoaded && <MapCredits />}
       {colored && (
         <div className="pointer-events-none absolute bottom-2 left-2 flex items-center gap-1.5 rounded-full bg-background/85 px-2.5 py-1 text-micro font-medium text-muted-foreground backdrop-blur">
           {t("slow")}
