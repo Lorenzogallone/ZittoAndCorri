@@ -56,8 +56,8 @@ export function calendarEnd(today: string, plannedDates: string[]): string {
 
 /**
  * Ranges to expand from the outline, in chunks of PLAN_CHUNK_DAYS. They start
- * the day after the last detailed session (and never before the end of the
- * detailed window) and end with the last outlined week, within the year.
+ * the day after the last detailed session (today without any) and end with the
+ * last outlined week, within the year.
  * `dropped` = outlined weeks beyond what the chunks can hold.
  */
 export function expansionChunks(input: {
@@ -67,8 +67,10 @@ export function expansionChunks(input: {
   detailedDates: string[];
 }): { chunks: ExpansionChunk[]; droppedFrom: string | null } {
   const limit = planLimit(input.today);
-  const lastDetailed = [...input.detailedDates].sort().at(-1) ?? input.today;
-  const firstFree = addDays([detailEnd(input.today), lastDetailed].sort().at(-1)!, 1);
+  // Right after the last detailed session (today if there is none): an outline
+  // that starts earlier than the 28 days is expanded from there, never lost.
+  const lastDetailed = [...input.detailedDates].sort().at(-1);
+  const firstFree = lastDetailed && lastDetailed >= input.today ? addDays(lastDetailed, 1) : input.today;
   const weeks = [...new Map(
     input.outline
       .filter((week) => /^\d{4}-\d{2}-\d{2}$/.test(week.week_start))
@@ -79,10 +81,12 @@ export function expansionChunks(input: {
   if (!weeks.length) return { chunks: [], droppedFrom: null };
   const end = [addDays(weeks.at(-1)!.week_start, 6), limit].sort()[0];
   const chunks: ExpansionChunk[] = [];
-  let from = firstFree;
+  // From the first outlined day: days with no outline are never invented.
+  let from = [firstFree, weeks[0].week_start].sort()[1];
   while (from <= end && chunks.length < PLAN_MAX_CHUNKS) {
     const to = [addDays(from, PLAN_CHUNK_DAYS - 1), end].sort()[0];
-    chunks.push({ from, to, weeks: weeks.filter((week) => week.week_start <= to && addDays(week.week_start, 6) >= from) });
+    const inChunk = weeks.filter((week) => week.week_start <= to && addDays(week.week_start, 6) >= from);
+    if (inChunk.length) chunks.push({ from, to, weeks: inChunk });
     from = addDays(to, 1);
   }
   return { chunks, droppedFrom: from <= end ? from : null };

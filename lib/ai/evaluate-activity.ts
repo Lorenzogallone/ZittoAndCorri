@@ -5,7 +5,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { getAiConfig, type AiConfig } from "@/lib/ai/credentials";
 import { buildAiContext, serializeAiContext } from "@/lib/ai/context-envelope";
 import { activityDetailLine } from "@/lib/ai/context";
-import { buildEvaluationPrompt, evaluationProposalZod, evaluationResponseSchemaZod, evaluationWithPlanSchema, type EvaluationProposal } from "@/lib/ai/prompt";
+import { buildEvaluationPrompt, evaluationProposalZod, evaluationResponseSchemaZod, evaluationSchema, evaluationWithPlanSchema, type EvaluationProposal } from "@/lib/ai/prompt";
 import { aiErrorMessage, generateAi } from "@/lib/ai/llm";
 import { sumUsage, type AiUsage } from "@/lib/ai/usage";
 import { isoDateShift } from "@/lib/dates";
@@ -263,6 +263,11 @@ async function runActivityEvaluation(
         ? `Dettagli già catalogati da conservare e consolidare: ${JSON.stringify(existingEvaluation.details)}.`
         : "",
     ].filter(Boolean).join("\n");
+    // Never blocking: without the check the analysis goes on without proposals.
+    const eligibility = await postRunEligibility(admin, userId, activity).catch((eligibilityError) => {
+      console.error("postRunEligibility:", eligibilityError);
+      return { allowed: false, previous: null } satisfies PostRunEligibility;
+    });
     const { data: rawResult, usage: evaluationUsage } = await generateAi<unknown>(
       buildEvaluationPrompt(
         serializeAiContext(context),
@@ -270,8 +275,9 @@ async function runActivityEvaluation(
         nearbyPlan?.length ? JSON.stringify(nearbyPlan) : null,
         sameDay,
         locale,
+        eligibility.allowed,
       ),
-      evaluationWithPlanSchema,
+      eligibility.allowed ? evaluationWithPlanSchema : evaluationSchema,
       ai,
       "evaluation",
     );
@@ -331,9 +337,9 @@ async function runActivityEvaluation(
         }).select("id").single<{ id: string }>();
     const { data: message, error: messageError } = await messageQuery;
     if (messageError || !message) throw messageError ?? new Error("Feedback chat non salvato");
-    if (proposal.success && (proposal.data.workouts.length || proposal.data.remove_dates.length)) {
+    if (eligibility.allowed && proposal.success && (proposal.data.workouts.length || proposal.data.remove_dates.length)) {
       try {
-        await proposePlanAfterRun(admin, userId, activity, context.goal?.id ?? null, proposal.data, rawResult, locale);
+        await proposePlanAfterRun(admin, userId, activity, context.goal?.id ?? null, proposal.data, rawResult, locale, eligibility.previous);
       } catch (proposalError) {
         console.error("runActivityEvaluation proposal:", proposalError);
       }
@@ -359,22 +365,22 @@ async function runActivityEvaluation(
   }
 }
 
+interface PostRunEligibility {
+  allowed: boolean;
+  /** Proposal message already made for this run, to replace on re-analysis. */
+  previous: { id: string; plan_proposal_id: string | null } | null;
+}
+
 /**
- * Plan change proposed by the analysis of a run: a message in the coach chat
- * (with the run attached) and the usual proposal card, which the athlete
- * confirms or rejects there or on the run page. Only for the latest recent run;
- * a re-analysis replaces its own pending proposal and never reopens one already
- * applied or rejected.
+ * Whether this analysis may propose plan changes, decided before the call: an
+ * old run, an import or a decided proposal get the plain analysis (no plan
+ * rules, no methodology, fewer tokens).
  */
-async function proposePlanAfterRun(
+async function postRunEligibility(
   admin: SupabaseClient,
   userId: string,
   activity: Pick<Activity, "id" | "started_at">,
-  goalId: string | null,
-  proposal: EvaluationProposal,
-  raw: unknown,
-  locale: Locale,
-) {
+): Promise<PostRunEligibility> {
   const today = romeDay();
   const [{ data: later, error: laterError }, { data: previous, error: previousError }] = await Promise.all([
     admin
@@ -400,13 +406,34 @@ async function proposePlanAfterRun(
     ? await admin.from("plan_proposals").select("status").eq("id", previous.plan_proposal_id).eq("user_id", userId).maybeSingle<{ status: string }>()
     : { data: null };
   const previousStatus = previousProposal?.status ?? null;
-  if (!postRunProposalAllowed({
+  const allowed = postRunProposalAllowed({
     runDay: romeDay(activity.started_at),
     today,
     laterRun: (later ?? []).length > 0,
     previousStatus,
-  })) return;
+  });
+  return { allowed, previous: previous ?? null };
+}
 
+
+/**
+ * Plan change proposed by the analysis of a run: a message in the coach chat
+ * (with the run attached) and the usual proposal card, which the athlete
+ * confirms or rejects there or on the run page. Only for the latest recent run;
+ * a re-analysis replaces its own pending proposal and never reopens one already
+ * applied or rejected.
+ */
+async function proposePlanAfterRun(
+  admin: SupabaseClient,
+  userId: string,
+  activity: Pick<Activity, "id" | "started_at">,
+  goalId: string | null,
+  proposal: EvaluationProposal,
+  raw: unknown,
+  locale: Locale,
+  previous: PostRunEligibility["previous"],
+) {
+  const today = romeDay();
   const value = (raw ?? {}) as { workouts?: unknown; remove_dates?: unknown };
   const prepared = await prepareCoachProposal(admin, {
     userId,

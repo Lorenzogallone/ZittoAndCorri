@@ -101,6 +101,8 @@ export function buildEvaluationPrompt(
   nearbyPlannedWorkouts?: string | null,
   sameDayActivities?: string | null,
   locale: Locale = DEFAULT_LOCALE,
+  /** Latest recent run: the analysis may propose changes to the coming days. */
+  allowPlanChanges = false,
 ): string {
   return [
     "Sei il coach di corsa personale di questo atleta: lo segui da settimane, conosci il suo piano, il suo storico e i feedback che gli hai già dato. Valuti una singola attività con tono diretto, concreto e incoraggiante, come farebbe un vero allenatore.",
@@ -122,10 +124,7 @@ export function buildEvaluationPrompt(
     GUIDELINE_RULE,
     "- Mantieni coerenza con le tue valutazioni precedenti: non contraddirti e non ripetere sempre le stesse frasi.",
     "",
-    EVALUATION_PLAN_RULES,
-    "",
-    COACH_METHODOLOGY,
-    "",
+    allowPlanChanges ? `${EVALUATION_PLAN_RULES}\n\n${COACH_METHODOLOGY}\n` : "",
     "# Contesto atleta",
     contextMarkdown,
     "",
@@ -139,7 +138,9 @@ export function buildEvaluationPrompt(
     "# Attività da valutare",
     activityDetail,
     "",
-    "Restituisci una valutazione discorsiva (summary, 3-5 frasi), i dettagli catalogati, i flag pertinenti (true solo se davvero applicabili, altrimenti ometti/false) e, solo se davvero necessarie, le modifiche al piano (plan_summary, workouts, remove_dates).",
+    allowPlanChanges
+      ? "Restituisci una valutazione discorsiva (summary, 3-5 frasi), i dettagli catalogati, i flag pertinenti (true solo se davvero applicabili, altrimenti ometti/false) e, solo se davvero necessarie, le modifiche al piano (plan_summary, workouts, remove_dates)."
+      : "Restituisci una valutazione discorsiva (summary, 3-5 frasi), i dettagli catalogati e i flag pertinenti (true solo se davvero applicabili, altrimenti ometti/false).",
   ].join("\n");
 }
 
@@ -519,7 +520,7 @@ const PLAN_EDIT_RULES = [
 
 /** Long plans: detail for four weeks, then a weekly outline the app expands. */
 const PLAN_HORIZON_RULE =
-  "- Piani lunghi: in workouts metti sedute dettagliate al massimo per i primi 28 giorni da meta.today. Se il periodo da pianificare va oltre (es. fino alla gara), compila plan_outline con una riga per ogni settimana successiva fino alla fine del periodo: week_start è il lunedì, focus dice fase e scopo della settimana, sessions elenca le sedute in breve (giorno, tipo, volume, passo o ripetute: es. 'mar easy 8 km; gio 5×1000 a 4:30; dom lungo 20 km'). L'app trasforma ogni settimana in sedute complete con le stesse regole e mette tutto in un'unica proposta. Una settimana descritta è pianificata per intero: i giorni senza seduta diventano riposo. Nella reply riassumi l'intero percorso (blocchi, scarichi, avvicinamento gara), non le singole sedute lontane. plan_outline vuoto se non pianifichi oltre i 28 giorni.";
+  "- Piani lunghi: in workouts metti sedute dettagliate al massimo per i primi 28 giorni da meta.today. Se il periodo da pianificare va oltre (es. fino alla gara), compila plan_outline con una riga per ogni settimana successiva fino alla fine del periodo: week_start è il lunedì, focus dice fase e scopo della settimana, sessions elenca le sedute in breve (giorno, tipo, volume, passo o ripetute: es. 'mar easy 8 km; gio 5×1000 a 4:30; dom lungo 20 km'). L'app trasforma ogni settimana in sedute complete con le stesse regole e mette tutto in un'unica proposta. Una settimana descritta è pianificata per intero: i giorni senza seduta diventano riposo. Nella reply riassumi l'intero percorso (blocchi, scarichi, avvicinamento gara), non le singole sedute lontane. Con l'atleta non nominare outline, traccia o plan_outline: per lui è un unico piano. plan_outline vuoto se non pianifichi oltre i 28 giorni.";
 
 /**
  * Chat prompt in three parts for the provider cache (lib/ai/prompt-cache.ts):
@@ -625,16 +626,14 @@ export const EVALUATION_PLAN_RULES = [
 
 // ── Expansion of a long plan ─────────────────────────────────────────────
 
-export const planExpansionSchema: Schema = {
-  type: Type.OBJECT,
-  properties: {
-    workouts: {
-      ...planSchema.properties!.workouts,
-      description: "Tutte le sedute del periodo indicato, giorno per giorno. I giorni senza seduta sono di riposo.",
-    },
-  },
-  required: ["workouts"],
-};
+/**
+ * The expansion answers with the chat schema: the schema is part of the
+ * provider's cache key, so with the same one the expansion calls read the
+ * instructions and context cached by the chat reply instead of writing them
+ * again (measured: 4 calls on Opus, $1.58 with a separate schema). Only
+ * workouts is read; the other fields stay empty.
+ */
+export const planExpansionSchema: Schema = coachResponseSchema;
 
 export const planExpansionSchemaZod = z.object({ workouts: proposedWorkoutsZod });
 
@@ -664,7 +663,8 @@ export function buildPlanExpansionPrompt(
     input.before.length
       ? `Ultime sedute già decise prima del ${input.from}: ${input.before.join("; ")}.`
       : "",
-    "Metti tutte le sedute di quei giorni (i giorni senza seduta diventano riposo), nessuna data fuori dal periodo. Valgono le solite regole: description e focus sempre compilati, workout_steps completi ed espansi, passi e FC scalati sui dati reali, progressione e scarichi come da traccia e metodologia. Restituisci solo workouts.",
+    "Metti in workouts tutte le sedute di quei giorni (i giorni senza seduta diventano riposo), nessuna data fuori dal periodo. Valgono le solite regole: description e focus sempre compilati, workout_steps completi ed espansi, passi e FC scalati sui dati reali, progressione e scarichi come da traccia e metodologia.",
+    "Compila SOLO workouts: reply e conversation_summary = \"ok\", plan_summary e goal_update null, memories, remove_dates, activity_updates e plan_outline vuoti.",
   ].filter(Boolean).join("\n");
   return buildCoachPrompt(context, message, locale);
 }

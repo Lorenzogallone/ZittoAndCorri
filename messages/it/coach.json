@@ -64,7 +64,6 @@
     "hrCap": "HR ≤ {bpm}",
     "whatAndWhy": "Cosa fare e perché",
     "focusOn": "Su cosa concentrarti",
-    "weekOf": "Settimana del {date}",
     "daysChanged": "{count, plural, one {# giorno} other {# giorni}}",
     "openRun": "Vedi la corsa"
   },

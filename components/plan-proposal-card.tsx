@@ -21,8 +21,15 @@ import { dayPartLabel } from "@/lib/plan/day-sessions";
 import { workoutHeadline } from "@/lib/workout-guide";
 import { proposalExpiryText } from "@/lib/plan/proposal-expiry";
 
-const weekLabel = (iso: string, locale: Locale) =>
-  new Date(`${iso}T12:00:00Z`).toLocaleDateString(intlLocale(locale), { day: "numeric", month: "short", timeZone: "UTC" });
+/** "21–27 dic", or "28 dic – 3 gen" across two months. */
+function weekLabel(monday: string, locale: Locale): string {
+  const start = new Date(`${monday}T12:00:00Z`);
+  const end = new Date(start.getTime() + 6 * 86_400_000);
+  const format = (date: Date, month: boolean) => date.toLocaleDateString(intlLocale(locale), { day: "numeric", ...(month ? { month: "short" } : {}), timeZone: "UTC" });
+  return start.getUTCMonth() === end.getUTCMonth()
+    ? `${format(start, false)}–${format(end, true)}`
+    : `${format(start, true)} – ${format(end, true)}`;
+}
 
 const dayLabel = (iso: string, locale: Locale) =>
   new Date(`${iso}T12:00:00Z`).toLocaleDateString(intlLocale(locale), { weekday: "short", day: "numeric", timeZone: "UTC" });
@@ -83,7 +90,7 @@ function ChangeList({ proposal }: { proposal: PlanProposal }) {
       {changesByWeek(changes).map((group, index) => (
         <details key={group.week} open={index < 2} className="group">
           <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 px-4 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset [&::-webkit-details-marker]:hidden">
-            <span className="font-semibold">{t("weekOf", { date: weekLabel(group.week, locale) })}</span>
+            <span className="font-semibold tabular-nums">{weekLabel(group.week, locale)}</span>
             <span className="flex items-center gap-1.5 text-muted-foreground">
               {t("daysChanged", { count: group.changes.length })}
               <ChevronDown size={14} aria-hidden="true" className="transition-transform group-open:rotate-180 motion-reduce:transition-none" />

@@ -368,8 +368,9 @@ test("a goal without a date is generic and takes a name from the distance", () =
 
 test("plan prompts include the methodology and don't require a race", () => {
   const source = readFileSync(new URL("../lib/ai/prompt.ts", import.meta.url), "utf8");
-  // Plan generation, chat and the analysis that may propose changes.
-  assert.equal(source.match(/COACH_METHODOLOGY,/g)?.length, 3);
+  // Plan generation and chat; the analysis only when it may propose changes.
+  assert.equal(source.match(/COACH_METHODOLOGY,/g)?.length, 2);
+  assert.match(source, /\$\{COACH_METHODOLOGY\}/);
   assert.match(source, /Una gara obiettivo NON è necessaria/);
   assert.match(COACH_METHODOLOGY, /Una gara NON è necessaria/);
   assert.match(COACH_METHODOLOGY, /Easy significa DAVVERO easy/);

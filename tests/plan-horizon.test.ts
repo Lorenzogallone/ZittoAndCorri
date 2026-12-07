@@ -97,7 +97,16 @@ test("outline weeks already detailed are not expanded twice", () => {
   assert.deepEqual(chunks[0].weeks.map((w) => w.week_start), ["2027-01-11"]);
   // Not a Monday, duplicated, beyond the year: normalized or dropped.
   const odd = expansionChunks({ today: TODAY, outline: [week("2027-01-13"), week("2027-01-11"), week("2028-06-05"), week("nope")], detailedDates: [] });
-  assert.deepEqual(odd.chunks.map((chunk) => [chunk.from, chunk.to]), [["2027-01-04", "2027-01-17"]]);
+  assert.deepEqual(odd.chunks.map((chunk) => [chunk.from, chunk.to]), [["2027-01-11", "2027-01-17"]]);
+});
+
+test("outline weeks right after a short detailed part are expanded, not lost", () => {
+  // Three weeks detailed, outline from the fourth: it starts the next day.
+  const short = expansionChunks({ today: TODAY, outline: ["2026-12-28", "2027-01-04"].map(week), detailedDates: ["2026-12-27"] });
+  assert.deepEqual(short.chunks.map((chunk) => [chunk.from, chunk.to]), [["2026-12-28", "2027-01-10"]]);
+  // Only an outline: from today.
+  const only = expansionChunks({ today: TODAY, outline: [week("2026-12-07")], detailedDates: [] });
+  assert.deepEqual(only.chunks.map((chunk) => [chunk.from, chunk.to]), [["2026-12-07", "2026-12-13"]]);
 });
 
 test("a very long outline stops at the chunk limit and says from when", () => {
@@ -145,7 +154,8 @@ test("chat and analysis share the same plan-change rules and proposal path", () 
   assert.doesNotMatch(prompt, /27 giorni successivi/);
   assert.match(prompt, /Non c'è un orizzonte fisso/);
   assert.match(prompt, /plan_outline/);
-  assert.match(prompt, /EVALUATION_PLAN_RULES,\n {4}"",\n {4}COACH_METHODOLOGY/);
+  // Plan rules and methodology only when the run may change the plan.
+  assert.match(prompt, /allowPlanChanges \? `\$\{EVALUATION_PLAN_RULES\}\\n\\n\$\{COACH_METHODOLOGY\}/);
   assert.match(prompt, /Di norma NON proponi modifiche/);
   // Both the evaluation rules and the chat include the shared rules.
   assert.equal(prompt.match(/ {2,4}PLAN_EDIT_RULES,/g)?.length, 2);
@@ -157,6 +167,6 @@ test("chat and analysis share the same plan-change rules and proposal path", () 
     assert.match(file, /prepareCoachProposal\(/);
     assert.match(file, /saveCoachProposal\(/);
   }
-  assert.match(evaluation, /evaluationWithPlanSchema/);
+  assert.match(evaluation, /eligibility\.allowed \? evaluationWithPlanSchema : evaluationSchema/);
   assert.match(evaluation, /kind: "plan_proposal"/);
 });
