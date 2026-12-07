@@ -1,4 +1,5 @@
-// Monday cron: recap of the previous week (Monday–Sunday, Rome), saved as a
+// Monday cron (09:00 UTC: 10:00 in Rome in winter, 11:00 in summer; on Vercel
+// Hobby it fires within that hour): recap of the previous week (Monday–Sunday, Rome), saved as a
 // coach message and sent as a push, in each user's saved language.
 // Auth: Authorization: Bearer ${CRON_SECRET} (see vercel.json).
 

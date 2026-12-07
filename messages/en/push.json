@@ -9,7 +9,7 @@
     "minutes": "{minutes} min"
   },
   "weekly": {
-    "title": "Your week",
+    "title": "Your coach's weekly recap",
     "outings": "{count, plural, one {# outing} other {# outings}}",
     "noOutings": "No outings",
     "plan": "plan {done}/{total}",

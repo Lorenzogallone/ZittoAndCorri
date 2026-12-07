@@ -42,8 +42,8 @@ test("notifications go out in the user's language, with local numbers and plural
   );
   assert.equal(weeklyPushBody(stats, it, "it"), "15,0 km · 2 uscite · piano 1/1");
   assert.equal(weeklyPushBody(stats, en, "en"), "15.0 km · 2 outings · plan 1/1");
-  assert.equal(it("weekly.title"), "La tua settimana");
-  assert.equal(en("weekly.title"), "Your week");
+  assert.equal(it("weekly.title"), "Il recap settimanale del coach");
+  assert.equal(en("weekly.title"), "Your coach's weekly recap");
   assert.match(deterministicWeeklyRecap(stats, en, "en"), /15\.0 km of running in 2 outings/);
   assert.match(deterministicWeeklyRecap(stats, en, "en"), /Plan followed in full/);
   assert.equal(analysisPushBody("", en), "Your coach has commented on your run.");
@@ -54,8 +54,8 @@ test("notifications go out in the user's language, with local numbers and plural
 });
 
 test("the previous week is Monday–Sunday by Rome time", () => {
-  // Monday 12/10 at 08:00 Rome time (06:00 UTC, cron time).
-  assert.deepEqual(previousWeek(new Date("2026-10-12T06:00:00Z")), { start: "2026-10-05", end: "2026-10-11" });
+  // Monday 12/10 at 11:00 Rome time (09:00 UTC, cron time).
+  assert.deepEqual(previousWeek(new Date("2026-10-12T09:00:00Z")), { start: "2026-10-05", end: "2026-10-11" });
   // Sunday 11/10 at 23:30 UTC is already Monday 12/10 in Rome.
   assert.deepEqual(previousWeek(new Date("2026-10-11T23:30:00Z")), { start: "2026-10-05", end: "2026-10-11" });
   // Sunday evening in Rome: the current week is not over yet.

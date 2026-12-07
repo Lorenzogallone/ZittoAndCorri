@@ -318,7 +318,7 @@ The scheduled jobs are plain endpoints protected by `CRON_SECRET`:
 | --- | --- | --- |
 | `GET /api/cron/intervals` | `0 5 * * *` | Intervals.icu import and plan publishing |
 | `GET /api/cron/daily` | `30 16 * * *` | Reminder for tomorrow's planned workout and second Intervals.icu sync |
-| `GET /api/cron/weekly` | `0 6 * * 1` | Recap of the previous week, saved in the coach chat |
+| `GET /api/cron/weekly` | `0 9 * * 1` | Recap of the previous week, saved in the coach chat |
 
 On Vercel they run automatically from `vercel.json` (Vercel sends
 `CRON_SECRET` as the bearer token). Any other scheduler can call them with

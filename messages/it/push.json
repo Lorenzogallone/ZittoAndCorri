@@ -9,7 +9,7 @@
     "minutes": "{minutes} min"
   },
   "weekly": {
-    "title": "La tua settimana",
+    "title": "Il recap settimanale del coach",
     "outings": "{count, plural, one {# uscita} other {# uscite}}",
     "noOutings": "Nessuna uscita",
     "plan": "piano {done}/{total}",
