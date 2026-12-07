@@ -237,7 +237,8 @@
     "windowsHelp": "Use Ctrl + scroll wheel to zoom",
     "macHelp": "Use ⌘ + scroll wheel to zoom",
     "zoomIn": "Zoom in",
-    "zoomOut": "Zoom out"
+    "zoomOut": "Zoom out",
+    "credits": "Map credits"
   },
   "overlay": {
     "chartAria": "Trend over time: {series}",
@@ -257,6 +258,12 @@
       "hr": "bpm",
       "cadence": "spm",
       "elevation": "m"
+    },
+    "key": {
+      "target": "Target pace",
+      "zones": "Heart rate zones",
+      "zonesHint": "Heart rate zones · tap Heart rate",
+      "pause": "Pause"
     }
   },
   "charts": {

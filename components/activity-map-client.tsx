@@ -5,7 +5,7 @@ import { useTranslations } from "next-intl";
 import maplibregl from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import type { GpsPoint } from "@/lib/types";
-import { Loader2 } from "lucide-react";
+import { Info, Loader2 } from "lucide-react";
 import { PACE_SCALE, paceGradientStops } from "@/lib/metrics/pace-colors";
 
 interface ActivityMapClientProps {
@@ -33,14 +33,34 @@ export interface RoutePart {
   color: string;
 }
 
-/** Credits required by OpenFreeMap, OpenMapTiles and OpenStreetMap (attributionControl is off). */
+/**
+ * Credits required by OpenFreeMap, OpenMapTiles and OpenStreetMap (attributionControl
+ * is off): folded into a small ⓘ that opens them, like MapLibre's compact attribution.
+ */
 function MapCredits() {
+  const t = useTranslations("activities.map");
+  const [open, setOpen] = useState(false);
   return (
-    <span className="absolute left-2 top-2 max-w-[calc(100%-4rem)] rounded-full bg-background/85 px-2 py-0.5 text-micro leading-tight text-muted-foreground">
-      <a href="https://openfreemap.org" target="_blank" rel="noreferrer">OpenFreeMap</a>{" "}
-      <a href="https://www.openmaptiles.org/" target="_blank" rel="noreferrer">© OpenMapTiles</a>{" "}
-      <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">© OpenStreetMap</a>
-    </span>
+    <div className="absolute left-1 top-1 flex max-w-[calc(100%-4rem)] items-start">
+      <button
+        type="button"
+        aria-label={t("credits")}
+        aria-expanded={open}
+        onClick={() => setOpen((value) => !value)}
+        className="pressable flex size-8 shrink-0 items-center justify-center rounded-full text-muted-foreground outline-none focus-visible:ring-3 focus-visible:ring-ring/30"
+      >
+        <span className="flex size-5 items-center justify-center rounded-full bg-background/85">
+          <Info className="size-3.5" aria-hidden />
+        </span>
+      </button>
+      {open && (
+        <span className="mt-1.5 rounded-lg bg-background/85 px-2 py-0.5 text-micro leading-tight text-muted-foreground">
+          <a href="https://openfreemap.org" target="_blank" rel="noreferrer">OpenFreeMap</a>{" "}
+          <a href="https://www.openmaptiles.org/" target="_blank" rel="noreferrer">© OpenMapTiles</a>{" "}
+          <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">© OpenStreetMap</a>
+        </span>
+      )}
+    </div>
   );
 }
 

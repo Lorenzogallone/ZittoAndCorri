@@ -11,7 +11,7 @@ import { valueAt, type TrendPause } from "@/lib/metrics/trend-series";
 import type { PaceTarget } from "@/lib/metrics/pace-targets";
 import type { HrZones } from "@/lib/metrics/zones";
 import type { ZoneKey } from "@/lib/types";
-import { segmentToneKey, TONES } from "@/lib/step-tones";
+import { segmentToneKey, toneLabel, TONES, type ToneKey } from "@/lib/step-tones";
 
 type Point = { t: number; v: number };
 type Key = "hr" | "pace" | "elevation" | "cadence";
@@ -48,6 +48,14 @@ const ZONE_FILL: Record<ZoneKey, string> = {
   z3: "fill-amber-400",
   z4: "fill-orange-500",
   z5: "fill-rose-500",
+};
+/** The same colours as swatches, for the key under the chart. */
+const ZONE_BG: Record<ZoneKey, string> = {
+  z1: "bg-sky-400",
+  z2: "bg-emerald-400",
+  z3: "bg-amber-400",
+  z4: "bg-orange-500",
+  z5: "bg-rose-500",
 };
 const ZONE_ORDER: ZoneKey[] = ["z1", "z2", "z3", "z4", "z5"];
 
@@ -135,6 +143,7 @@ export function OverlayChart({
   pauses?: TrendPause[];
 }) {
   const t = useTranslations("activities.overlay");
+  const tl = useTranslations("labels");
   const locale = useLocale();
   const { ref, width } = useMeasuredWidth<HTMLDivElement>();
   const [cursor, setLocalCursor] = useState<number | null>(null);
@@ -279,6 +288,14 @@ export function OverlayChart({
       ].filter(Boolean).join(" · ");
   // Labels are about 45 px wide: none may touch 0:00 or the total time.
   const ticks = timeTicks(span).filter((tick) => x(t0 + tick) > PAD.left + 40 && x(t0 + tick) < PAD.left + innerW - 64);
+
+  // Key for what sits behind the lines: session parts, target pace, zones, pauses.
+  const tones = [...new Set(
+    segments
+      .filter((segment) => TINTED.has(segment.kind) && segment.movingEnd > t0 && segment.movingStart < t1)
+      .map((segment) => segmentToneKey(segment)),
+  )] as ToneKey[];
+  const hasKey = tones.length > 0 || targetBands.length > 0 || zoneBands.length > 0 || marks.length > 0;
 
   const legend = LEGEND.flatMap((key) => {
     const line = drawn.find((l) => l.key === key);
@@ -459,6 +476,39 @@ export function OverlayChart({
             </button>
           ))}
         </div>
+        {hasKey && (
+          <ul className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-micro text-muted-foreground">
+            {tones.map((tone) => (
+              <li key={tone} className="inline-flex items-center gap-1.5">
+                <span className="h-2.5 w-3 rounded-sm opacity-50" style={{ background: TONES[tone].hex }} aria-hidden />
+                {toneLabel(tl, tone)}
+              </li>
+            ))}
+            {targetBands.length > 0 && (
+              <li className="inline-flex items-center gap-1.5">
+                <span className="h-2.5 w-3 rounded-sm border border-dashed" style={{ borderColor: "var(--viz-1)" }} aria-hidden />
+                {t("key.target")}
+              </li>
+            )}
+            {zoneBands.length > 0 && (
+              <li className="inline-flex items-center gap-1.5">
+                <span className="flex h-2.5 w-3 flex-col-reverse overflow-hidden rounded-sm opacity-60" aria-hidden>
+                  {ZONE_ORDER.map((zone) => <span key={zone} className={cn("flex-1", ZONE_BG[zone])} />)}
+                </span>
+                {focus === "hr" ? t("key.zones") : t("key.zonesHint")}
+              </li>
+            )}
+            {marks.length > 0 && (
+              <li className="inline-flex items-center gap-1.5">
+                <span className="inline-flex h-2.5 w-3 justify-center gap-0.5" aria-hidden>
+                  <span className="w-0.5 rounded-full bg-muted-foreground" />
+                  <span className="w-0.5 rounded-full bg-muted-foreground" />
+                </span>
+                {t("key.pause")}
+              </li>
+            )}
+          </ul>
+        )}
       </div>
     </div>
   );

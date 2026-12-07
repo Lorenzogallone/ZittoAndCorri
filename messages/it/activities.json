@@ -237,7 +237,8 @@
     "windowsHelp": "Usa Ctrl + rotella per lo zoom",
     "macHelp": "Usa ⌘ + rotella per lo zoom",
     "zoomIn": "Ingrandisci",
-    "zoomOut": "Riduci"
+    "zoomOut": "Riduci",
+    "credits": "Crediti della mappa"
   },
   "overlay": {
     "chartAria": "Andamento nel tempo: {series}",
@@ -257,6 +258,12 @@
       "hr": "bpm",
       "cadence": "spm",
       "elevation": "m"
+    },
+    "key": {
+      "target": "Passo obiettivo",
+      "zones": "Zone cardio",
+      "zonesHint": "Zone cardio · tocca Cuore",
+      "pause": "Pausa"
     }
   },
   "charts": {
