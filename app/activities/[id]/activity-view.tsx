@@ -25,6 +25,7 @@ import type { PaceCheck } from "@/lib/metrics/pace-check";
 import { sportLabel, typeLabel } from "@/lib/activity-meta";
 import type { Activity, Evaluation, GpsPoint, PlanProposal, TimeInZone } from "@/lib/types";
 import type { TrendSeries } from "@/lib/metrics/trend-series";
+import type { PaceTarget } from "@/lib/metrics/pace-targets";
 import type { HrZones } from "@/lib/metrics/zones";
 
 export interface ActivityViewProps {
@@ -34,6 +35,8 @@ export interface ActivityViewProps {
   trend: TrendSeries;
   /** HR zones in bpm, for the bands behind the heart rate line. */
   hrZones: HrZones | null;
+  /** The planned session's target pace, placed on the run. */
+  paceTargets: PaceTarget[];
   zones: TimeInZone | null;
   records: PersonalRecord[];
   pace: { check: PaceCheck; workoutId: string } | null;
@@ -89,7 +92,7 @@ export function ActivityView(props: ActivityViewProps) {
   const hasZones = props.zones && Object.values(props.zones).some((seconds) => (seconds ?? 0) > 0);
 
   return (
-    <SegmentSelectionProvider segments={props.segments ?? []}>
+    <SegmentSelectionProvider segments={props.segments ?? []} pauses={props.trend.pauses}>
     <AppShell
       wide
       backHref="/activities"
@@ -164,6 +167,8 @@ export function ActivityView(props: ActivityViewProps) {
             <OverlayChart series={overlay}
               distance={props.trend.distance}
               hrZones={props.hrZones}
+              paceTargets={props.paceTargets}
+              pauses={props.trend.pauses}
               elevationGain={activity.elevation_gain_m}
             />
           </section>

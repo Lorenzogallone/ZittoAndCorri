@@ -248,7 +248,7 @@ test("the activity detail is essential: one Andamento chart, km in a table and a
   const map = readFileSync(new URL("../components/activity-map-client.tsx", import.meta.url), "utf8");
   assert.match(route, /dynamic\(\(\) => import\("@\/components\/activity-map-client"\)/);
   assert.match(route, /IntersectionObserver/);
-  assert.match(route, /near && !failed && <ActivityMapClient/);
+  assert.match(route, /near && !failed && \(?\s*<ActivityMapClient/);
   assert.match(map, /maxTileCacheSize: \d+/);
   assert.match(map, /webglcontextlost/);
   assert.match(map, /cooperativeGestures: embedded/);

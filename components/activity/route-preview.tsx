@@ -5,7 +5,7 @@ import dynamic from "next/dynamic";
 import { useTranslations } from "next-intl";
 import { mapView, type MapTile } from "@/lib/route-path";
 import { PACE_SCALE, pointSpeedColors } from "@/lib/metrics/pace-colors";
-import { useSegmentSelection } from "@/components/activity/segment-selection";
+import { useSegmentSelection, useTrendCursor } from "@/components/activity/segment-selection";
 import type { RoutePart } from "@/components/activity-map-client";
 import { segmentToneKey, toneLabel, TONES, type ToneKey } from "@/lib/step-tones";
 import type { GpsPoint } from "@/lib/types";
@@ -71,6 +71,7 @@ export function RoutePreview({ gps }: { gps: GpsPoint[] }) {
   const [failed, setFailed] = useState(false);
   const onFail = useCallback(() => setFailed(true), []);
   const { segments: spans, selected } = useSegmentSelection();
+  const { realCursor } = useTrendCursor();
   // With intervals the route takes the segment colours (like the card),
   // otherwise the pace colours. A segment chosen in the card stays in front.
   const parts = useMemo<Array<RoutePart & { tone: ToneKey }> | null>(() => {
@@ -81,7 +82,20 @@ export function RoutePreview({ gps }: { gps: GpsPoint[] }) {
     });
   }, [spans]);
 
-  const view = mapView(gps, W, H, 18);
+  // Projection computed once: the chart's cursor re-renders this card on every finger move.
+  const view = useMemo(() => mapView(gps, W, H, 18), [gps]);
+  // GPS point under the chart's cursor (same clock as the points).
+  const cursorIndex = useMemo(() => {
+    if (realCursor == null || gps.length < 2) return null;
+    let lo = 0;
+    let hi = gps.length - 1;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (gps[mid].t < realCursor) lo = mid + 1;
+      else hi = mid;
+    }
+    return lo > 0 && realCursor - gps[lo - 1].t < gps[lo].t - realCursor ? lo - 1 : lo;
+  }, [gps, realCursor]);
   if (!view) return null;
   const { points, tiles } = view;
   const colors = parts ? null : pointSpeedColors(gps);
@@ -152,8 +166,20 @@ export function RoutePreview({ gps }: { gps: GpsPoint[] }) {
         ))}
         <circle cx={startX} cy={startY} r={5} fill="#10b981" stroke="var(--card)" strokeWidth={2} />
         <circle cx={endX} cy={endY} r={5} fill="var(--foreground)" stroke="var(--card)" strokeWidth={2} />
+        {cursorIndex != null && (
+          <circle cx={points[cursorIndex][0]} cy={points[cursorIndex][1]} r={6} fill="var(--viz-2)" stroke="var(--card)" strokeWidth={2.5} />
+        )}
       </svg>
-      {near && !failed && <ActivityMapClient gpsSeries={gps} embedded onFail={onFail} parts={parts} selected={selected} />}
+      {near && !failed && (
+        <ActivityMapClient
+          gpsSeries={gps}
+          embedded
+          onFail={onFail}
+          parts={parts}
+          selected={selected}
+          cursor={cursorIndex == null ? null : [gps[cursorIndex].lon, gps[cursorIndex].lat]}
+        />
+      )}
       {parts ? (
         <span className="pointer-events-none absolute bottom-2.5 left-2.5 inline-flex flex-wrap items-center gap-x-2 gap-y-1 rounded-full bg-background/90 px-2.5 py-1.5 text-micro font-medium text-muted-foreground">
           {legend.map((key) => (

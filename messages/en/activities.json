@@ -251,6 +251,7 @@
     "average": "Average",
     "at": "At {time}",
     "atKm": "At {time} · km {km}",
+    "pause": "paused {duration}",
     "unit": {
       "pace": "/km",
       "hr": "bpm",

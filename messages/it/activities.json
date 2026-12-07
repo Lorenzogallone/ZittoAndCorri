@@ -251,6 +251,7 @@
     "average": "Media",
     "at": "Al minuto {time}",
     "atKm": "Al minuto {time} · km {km}",
+    "pause": "pausa {duration}",
     "unit": {
       "pace": "/km",
       "hr": "bpm",

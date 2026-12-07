@@ -5,6 +5,8 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { hrZones, timeInZoneFromSeries } from "@/lib/metrics/zones";
 import { buildTrendSeries } from "@/lib/metrics/trend-series";
+import { paceTargets } from "@/lib/metrics/pace-targets";
+import { workoutStepsOrLegacy } from "@/lib/workout-steps";
 import { computeSplits } from "@/lib/metrics/splits";
 import { computeHrDrift } from "@/lib/metrics/effort";
 import { bestMovingTime, detectPauses, movingClock, movingTimeFromStreams, referenceTrack, withoutPauses } from "@/lib/metrics/pauses";
@@ -211,11 +213,23 @@ export default async function ActivityDetailPage({
         start: split.start, end: split.end, movingStart: split.movingStart, movingEnd: split.movingEnd,
       }));
 
+  // Watch pauses on moving time: marked on the chart, kept out of the spike filter, and
+  // used to put the chart's cursor back on the clock of the map's GPS points.
+  const rawPauses = rawTrack ? detectPauses(rawTrack) : [];
+  const toMoving = movingClock(rawPauses);
+  const pauses = rawPauses.map((pause) => ({ t: toMoving(pause.from), s: pause.removed }));
+  // The planned session's target pace, placed on the repeats or on the whole run.
+  const moveEnd = movingTrack?.[movingTrack.length - 1]?.t ?? 0;
+  const targets = paceResult
+    ? paceTargets(workoutStepsOrLegacy(paceResult.workout.workout_steps, paceResult.workout), segments, { start: 0, end: moveEnd })
+    : [];
+
   return (
     <ActivityView
       activity={activity}
       gps={gps}
-      trend={buildTrendSeries({ hr: moving?.hr, elevation: moving?.gps, pace, cadence, distance: movingTrack })}
+      trend={buildTrendSeries({ hr: moving?.hr, elevation: moving?.gps, pace, cadence, distance: movingTrack, pauses, paceFromGps: (streams?.distance_series?.length ?? 0) < 10 })}
+      paceTargets={targets}
       hrZones={hrZones(profileCtx)}
       zones={zones}
       records={heldRecords}

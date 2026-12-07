@@ -5,9 +5,10 @@ import { useLocale, useTranslations } from "next-intl";
 import { useMeasuredWidth } from "@/components/charts/chart-utils";
 import { cn } from "@/lib/utils";
 import { formatDuration } from "@/lib/format";
-import { useSegmentSelection } from "@/components/activity/segment-selection";
+import { useSegmentSelection, useTrendCursor } from "@/components/activity/segment-selection";
 import { axisRange } from "@/lib/chart-scale";
-import { valueAt } from "@/lib/metrics/trend-series";
+import { valueAt, type TrendPause } from "@/lib/metrics/trend-series";
+import type { PaceTarget } from "@/lib/metrics/pace-targets";
 import type { HrZones } from "@/lib/metrics/zones";
 import type { ZoneKey } from "@/lib/types";
 
@@ -63,6 +64,10 @@ const LANE_OVERLAP = 0.12;
 /** A press shorter and stiller than this is a tap: it selects the km (or repeat). */
 const TAP_MS = 350;
 const TAP_PX = 6;
+/** Shorter stops are the watch's own recording rhythm, not a pause worth marking. */
+const MIN_PAUSE_S = 5;
+/** A target further than this from the run doesn't stretch the pace axis. */
+const TARGET_REACH_S = 60;
 
 /** Point closest to t (sorted series), if not too far away. */
 function nearest(points: Point[], t: number, tolerance: number): Point | null {
@@ -106,6 +111,8 @@ export function OverlayChart({
   distance = null,
   hrZones = null,
   elevationGain = null,
+  paceTargets = [],
+  pauses = [],
 }: {
   series: Partial<Record<Key, Point[] | null>>;
   /** Distance covered (m) over moving time, for the km while scrubbing. */
@@ -113,11 +120,21 @@ export function OverlayChart({
   hrZones?: HrZones | null;
   /** The run's elevation gain, shown in the legend at rest. */
   elevationGain?: number | null;
+  /** The planned session's target pace, as a band in the pace lane. */
+  paceTargets?: PaceTarget[];
+  /** Watch pauses on moving time, marked on the time axis. */
+  pauses?: TrendPause[];
 }) {
   const t = useTranslations("activities.overlay");
   const locale = useLocale();
   const { ref, width } = useMeasuredWidth<HTMLDivElement>();
-  const [cursor, setCursor] = useState<number | null>(null);
+  const [cursor, setLocalCursor] = useState<number | null>(null);
+  const shared = useTrendCursor();
+  // Local for the chart, shared so the map can follow with a dot.
+  const setCursor = (value: number | null) => {
+    setLocalCursor(value);
+    shared.setCursor(value);
+  };
   const [focus, setFocus] = useState<Key | null>(null);
   const press = useRef<{ x: number; at: number } | null>(null);
   const { segments, selected, toggle } = useSegmentSelection();
@@ -148,7 +165,15 @@ export function OverlayChart({
   const drawn = available.map((key) => {
     const spec = SPECS[key];
     const points = series[key]!;
-    const { min, max } = axisRange(points.map((p) => p.v), { trim: spec.trim, minSpan: spec.minSpan, minPad: key === "elevation" ? 5 : 1 });
+    let { min, max } = axisRange(points.map((p) => p.v), { trim: spec.trim, minSpan: spec.minSpan, minPad: key === "elevation" ? 5 : 1 });
+    if (key === "pace") {
+      // The target band stays in view when it is near the run: "a bit slower than planned" must show.
+      for (const value of paceTargets.flatMap((target) => [target.min, target.max])) {
+        if (value == null || value < min - TARGET_REACH_S || value > max + TARGET_REACH_S) continue;
+        min = Math.min(min, value - 5);
+        max = Math.max(max, value + 5);
+      }
+    }
     const { top, height } = lane(key);
     const y = (v: number) => {
       const ratio = (Math.min(max, Math.max(min, v)) - min) / (max - min || 1);
@@ -179,6 +204,23 @@ export function OverlayChart({
         return to > from ? { zone, top: hrLine.y(to), bottom: hrLine.y(from) } : null;
       }).filter((band): band is { zone: ZoneKey; top: number; bottom: number } => band != null)
     : [];
+
+  // Target pace bands, in the pace lane only.
+  const paceLine = drawn.find((line) => line.key === "pace");
+  const targetBands = paceLine
+    ? paceTargets.flatMap((target) => {
+        const left = x(Math.max(t0, target.from));
+        const right = x(Math.min(t1, target.to));
+        const fast = target.min ?? target.max;
+        const slow = target.max ?? target.min;
+        if (fast == null || slow == null || right <= left) return [];
+        const top = paceLine.y(fast);
+        const bottom = paceLine.y(slow);
+        return [{ left, right, top: Math.min(top, bottom), height: Math.max(1.5, Math.abs(bottom - top)) }];
+      })
+    : [];
+  const marks = pauses.filter((pause) => pause.s >= MIN_PAUSE_S && pause.t > t0 && pause.t < t1);
+  const pauseNear = (time: number) => marks.find((pause) => Math.abs(pause.t - time) <= Math.max(15, span / 100));
 
   const timeAt = (clientX: number, rect: DOMRect) =>
     t0 + Math.min(1, Math.max(0, (clientX - rect.left - PAD.left) / Math.max(1, innerW))) * span;
@@ -219,11 +261,13 @@ export function OverlayChart({
   const kmLabel = km == null
     ? null
     : new Intl.NumberFormat(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(km / 1000);
+  const near = cursor == null ? null : pauseNear(cursor);
   const caption = cursor == null
     ? t("average")
-    : kmLabel
-      ? t("atKm", { time: formatDuration(cursor - t0), km: kmLabel })
-      : t("at", { time: formatDuration(cursor - t0) });
+    : [
+        kmLabel ? t("atKm", { time: formatDuration(cursor - t0), km: kmLabel }) : t("at", { time: formatDuration(cursor - t0) }),
+        near ? t("pause", { duration: near.s < 60 ? `${Math.round(near.s)} s` : formatDuration(near.s) }) : null,
+      ].filter(Boolean).join(" · ");
   // Labels are about 45 px wide: none may touch 0:00 or the total time.
   const ticks = timeTicks(span).filter((tick) => x(t0 + tick) > PAD.left + 40 && x(t0 + tick) < PAD.left + innerW - 64);
 
@@ -287,6 +331,23 @@ export function OverlayChart({
                 {band.zone.toUpperCase()}
               </text>
             ))}
+            {/* Target pace of the planned session: a band (or a line) in the pace lane. */}
+            {targetBands.map((band, i) => (
+              <rect
+                key={`target-${i}`}
+                x={band.left}
+                y={band.top}
+                width={band.right - band.left}
+                height={band.height}
+                fill="var(--viz-1)"
+                fillOpacity={dim("pace") ? 0.04 : 0.12}
+                stroke="var(--viz-1)"
+                strokeOpacity={dim("pace") ? 0.15 : 0.55}
+                strokeWidth={1}
+                strokeDasharray="3 3"
+                className="transition-opacity duration-200 motion-reduce:transition-none"
+              />
+            ))}
             {/* Time grid: faint verticals, like a route profile. */}
             {ticks.map((tick) => (
               <g key={tick}>
@@ -315,6 +376,14 @@ export function OverlayChart({
                   />
                 ) : null;
               })}
+            {/* Watch pauses: removed from the time axis, marked where they happened. */}
+            {marks.map((pause) => (
+              <g key={`pause-${pause.t}`} opacity={0.7}>
+                <line x1={x(pause.t)} x2={x(pause.t)} y1={PAD.top + 8} y2={bottom} stroke="var(--muted-foreground)" strokeWidth={1} strokeDasharray="2 3" />
+                <rect x={x(pause.t) - 3.5} y={PAD.top - 1} width={2.5} height={7} rx={0.5} fill="var(--muted-foreground)" />
+                <rect x={x(pause.t) + 1} y={PAD.top - 1} width={2.5} height={7} rx={0.5} fill="var(--muted-foreground)" />
+              </g>
+            ))}
             <text x={PAD.left} y={HEIGHT - 5} className="fill-muted-foreground text-micro">0:00</text>
             <text x={PAD.left + innerW} y={HEIGHT - 5} textAnchor="end" className="fill-muted-foreground text-micro tabular-nums">{formatDuration(span)}</text>
             {layers.map(({ key, spec, d, fill }) => (

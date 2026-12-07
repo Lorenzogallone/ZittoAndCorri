@@ -21,6 +21,8 @@ interface ActivityMapClientProps {
   parts?: RoutePart[] | null;
   /** Segment chosen in the card: highlighted, the others dimmed. */
   selected?: number | null;
+  /** Point under the cursor of the Trend chart: [lon, lat]. */
+  cursor?: [number, number] | null;
 }
 
 /** Segment to colour on the route (seconds from the start, real clock of the GPS points). */
@@ -31,7 +33,7 @@ export interface RoutePart {
   color: string;
 }
 
-export default function ActivityMapClient({ gpsSeries, embedded = false, onFail, parts = null, selected = null }: ActivityMapClientProps) {
+export default function ActivityMapClient({ gpsSeries, embedded = false, onFail, parts = null, selected = null, cursor = null }: ActivityMapClientProps) {
   const t = useTranslations("activities.map");
   const touchHelp = t("touchHelp");
   const windowsHelp = t("windowsHelp");
@@ -40,6 +42,7 @@ export default function ActivityMapClient({ gpsSeries, embedded = false, onFail,
   const zoomOut = t("zoomOut");
   const mapContainerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
+  const cursorRef = useRef<maplibregl.Marker | null>(null);
   const [mapLoaded, setMapLoaded] = useState(false);
   const [colored, setColored] = useState(false);
 
@@ -208,6 +211,26 @@ export default function ActivityMapClient({ gpsSeries, embedded = false, onFail,
     });
     source.setData({ type: "FeatureCollection", features });
   }, [parts, selected, mapLoaded, gpsSeries]);
+
+  // Dot following the Trend chart's cursor: one marker, moved, never recreated.
+  const cursorLon = cursor?.[0];
+  const cursorLat = cursor?.[1];
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapLoaded) return;
+    if (cursorLon == null || cursorLat == null) {
+      cursorRef.current?.remove();
+      cursorRef.current = null;
+      return;
+    }
+    if (!cursorRef.current) {
+      const element = document.createElement("div");
+      element.className = "h-4 w-4 rounded-full border-[2.5px] border-white shadow-md";
+      element.style.background = "var(--viz-2)";
+      cursorRef.current = new maplibregl.Marker({ element });
+    }
+    cursorRef.current.setLngLat([cursorLon, cursorLat]).addTo(map);
+  }, [cursorLon, cursorLat, mapLoaded]);
 
   if (embedded) {
     return (
