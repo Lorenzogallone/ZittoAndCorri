@@ -11,6 +11,7 @@ import { valueAt, type TrendPause } from "@/lib/metrics/trend-series";
 import type { PaceTarget } from "@/lib/metrics/pace-targets";
 import type { HrZones } from "@/lib/metrics/zones";
 import type { ZoneKey } from "@/lib/types";
+import { segmentToneKey, TONES } from "@/lib/step-tones";
 
 type Point = { t: number; v: number };
 type Key = "hr" | "pace" | "elevation" | "cadence";
@@ -50,6 +51,9 @@ const ZONE_FILL: Record<ZoneKey, string> = {
 };
 const ZONE_ORDER: ZoneKey[] = ["z1", "z2", "z3", "z4", "z5"];
 
+/** Segments tinted behind the lines: the parts of a structured session, not warm-up, cool-down or km. */
+const TINTED = new Set(["work", "steady", "recovery"]);
+
 /** Lines from top to bottom, each in its own lane; elevation is the background. */
 const LINES: Key[] = ["pace", "hr", "cadence"];
 /** Legend order. */
@@ -81,6 +85,11 @@ function nearest(points: Point[], t: number, tolerance: number): Point | null {
   const candidates = [points[lo - 1], points[lo]].filter((p): p is Point => !!p);
   const best = candidates.sort((a, b) => Math.abs(a.t - t) - Math.abs(b.t - t))[0];
   return best && Math.abs(best.t - t) <= tolerance ? best : null;
+}
+
+/** HR zone of a heart rate, null below Z1. */
+function zoneOf(bpm: number, zones: HrZones): ZoneKey | null {
+  return [...ZONE_ORDER].reverse().find((zone) => bpm >= zones.lower[zone]) ?? null;
 }
 
 /** Average shown in the legend when not scrubbing. */
@@ -278,7 +287,10 @@ export function OverlayChart({
     // At rest elevation shows the gain: an average height says nothing about a run.
     const gain = cursor == null && key === "elevation" && elevationGain != null;
     const value = cursor == null ? (gain ? `+${elevationGain}` : line.average) : point ? line.spec.format(point.v) : "—";
-    return [{ key, color: line.spec.color, label: t(gain ? "series.elevationGain" : `series.${key}`), value }];
+    // While scrubbing the heart rate also says its zone.
+    const zone = key === "hr" && point && hrZones ? zoneOf(point.v, hrZones) : null;
+    const unit = zone ? `${t(`unit.${key}`)} · ${zone.toUpperCase()}` : t(`unit.${key}`);
+    return [{ key, color: line.spec.color, label: t(gain ? "series.elevationGain" : `series.${key}`), value, unit }];
   });
 
   return (
@@ -305,7 +317,7 @@ export function OverlayChart({
             aria-valuemin={0}
             aria-valuemax={Math.round(span)}
             aria-valuenow={Math.round((cursor ?? t0) - t0)}
-            aria-valuetext={[caption, ...legend.map((item) => `${item.label} ${item.value} ${t(`unit.${item.key}`)}`)].join(", ")}
+            aria-valuetext={[caption, ...legend.map((item) => `${item.label} ${item.value} ${item.unit}`)].join(", ")}
           >
             {/* HR zones behind everything, in the heart rate lane only. */}
             {zoneBands.map((band) => (
@@ -319,14 +331,17 @@ export function OverlayChart({
                 opacity={dim("hr") ? 0.03 : 0.1}
               />
             ))}
-            {zoneBands.filter((band) => band.bottom - band.top >= 11).map((band) => (
+            {/* Zone names only with the heart rate in focus: otherwise they sit on the line. */}
+            {focus === "hr" && zoneBands.filter((band) => band.bottom - band.top >= 11).map((band) => (
               <text
                 key={`label-${band.zone}`}
                 x={PAD.left + innerW - 2}
                 y={(band.top + band.bottom) / 2 + 3.5}
                 textAnchor="end"
-                className="fill-muted-foreground text-micro"
-                opacity={dim("hr") ? 0.2 : 0.7}
+                className="fill-muted-foreground text-micro font-medium"
+                stroke="var(--card)"
+                strokeWidth={3}
+                paintOrder="stroke"
               >
                 {band.zone.toUpperCase()}
               </text>
@@ -357,12 +372,15 @@ export function OverlayChart({
             ))}
             <line x1={PAD.left} x2={PAD.left + innerW} y1={bottom} y2={bottom} stroke="var(--border)" strokeWidth={1} />
             {/* Intervals as faint bands; the segment chosen in the card more marked. */}
+            {/* Repeats and recoveries in the colours of the map and the Repeats card; km only when chosen. */}
             {segments
-              .filter((segment) => segment.kind === "work" || segment.index === selected)
+              .filter((segment) => TINTED.has(segment.kind) || segment.index === selected)
               .map((segment) => {
                 const left = x(Math.max(t0, segment.movingStart));
                 const right = x(Math.min(t1, segment.movingEnd));
                 const active = segment.index === selected;
+                const tinted = TINTED.has(segment.kind);
+                const base = segment.kind === "recovery" ? 0.05 : 0.1;
                 return right > left ? (
                   <rect
                     key={segment.index}
@@ -370,8 +388,8 @@ export function OverlayChart({
                     y={PAD.top}
                     width={right - left}
                     height={innerH}
-                    fill={active ? "var(--foreground)" : "var(--viz-1)"}
-                    opacity={active ? 0.1 : 0.06}
+                    fill={tinted ? TONES[segmentToneKey(segment)].hex : "var(--foreground)"}
+                    opacity={active ? (tinted ? 0.22 : 0.1) : selected != null ? base / 2 : base}
                     rx={2}
                   />
                 ) : null;
@@ -419,7 +437,7 @@ export function OverlayChart({
       <div className="mt-3 border-t border-border pt-2.5">
         <p className="mb-1.5 text-micro text-muted-foreground tabular-nums">{caption}</p>
         <div className="grid gap-1" style={{ gridTemplateColumns: `repeat(${legend.length}, minmax(0, 1fr))` }}>
-          {legend.map(({ key, color, label, value }) => (
+          {legend.map(({ key, color, label, value, unit }) => (
             <button
               key={key}
               type="button"
@@ -436,7 +454,7 @@ export function OverlayChart({
               </span>
               <span className="mt-0.5 whitespace-nowrap text-body font-semibold tabular-nums">
                 {value}
-                <span className="ml-0.5 text-micro font-normal text-muted-foreground">{t(`unit.${key}`)}</span>
+                <span className="ml-0.5 text-micro font-normal text-muted-foreground">{unit}</span>
               </span>
             </button>
           ))}
