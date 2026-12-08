@@ -450,6 +450,41 @@ test("warm-up skipped: laps match from the first stretch", () => {
   assert.equal(result.segments.filter((s) => s.kind === "work").length, 3);
 });
 
+// Session of 08/12: 5' easy, 3 × (8' + 2'), then a longer cool-down
+// with a walk in the middle. The watch closes 9 laps for the 7 steps of the plan:
+// the extra laps are all after the last repeat and must not shift anything.
+test("longer cool-down in several laps: the steps stay on their laps", () => {
+  const durations = [302, 479, 121, 479, 121, 479, 120, 181, 204];
+  const meters = [848, 1493, 229, 1451, 298, 1465, 292, 392, 530];
+  const { distance, hr } = simulate(durations.map((seconds, i) => ({ seconds, speed: meters[i] / seconds, hr: 150 })));
+  let start = 0;
+  const laps = durations.map((seconds, i) => {
+    const out = { ...lap(start, seconds, meters[i], ""), trigger: null, intensity: "active" };
+    start += seconds;
+    return out;
+  });
+  const result = analyzeIntervals({ distance, hr, laps, structures: [{ source: "plan", steps: tempoPlan }] });
+  assert.equal(result.source, "laps");
+  assert.deepEqual(result.segments.map((s) => s.kind), ["warmup", "work", "recovery", "work", "recovery", "work", "cooldown", "cooldown", "cooldown"]);
+  assert.deepEqual(result.segments.filter((s) => s.kind === "work").map((s) => s.pace_s_km), [321, 330, 327]);
+  assert.equal(result.segments[0].label, "Corsa facile per scaldarti");
+});
+
+test("an extra fast lap after the plan is not a cool-down", () => {
+  const durations = [300, 480, 120, 480, 120, 480, 120, 480];
+  const speeds = [2.8, 3.1, 2.2, 3.1, 2.2, 3.1, 2.2, 3.1];
+  const { distance, hr } = simulate(durations.map((seconds, i) => ({ seconds, speed: speeds[i], hr: 150 })));
+  let start = 0;
+  const laps = durations.map((seconds, i) => {
+    const out = { ...lap(start, seconds, Math.round(seconds * speeds[i]), ""), trigger: null, intensity: "active" };
+    start += seconds;
+    return out;
+  });
+  const result = analyzeIntervals({ distance, hr, laps, structures: [{ source: "plan", steps: tempoPlan }] });
+  assert.equal(result.segments.filter((s) => s.kind === "work").length, 4);
+  assert.notEqual(result.segments[result.segments.length - 1].kind, "cooldown");
+});
+
 test("average cadence per stretch, without the seconds in pause", () => {
   const { distance, hr } = tempoRun();
   const cadence = distance.map((p) => ({ t: p.t, rpm: p.t > 301 && p.t <= 781 ? 84 : 78 }));

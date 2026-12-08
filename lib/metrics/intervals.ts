@@ -20,7 +20,9 @@ import { detectPauses } from "./pauses.ts";
 //    standing stops as pauses, cadence per segment.
 // 5: with a long run, an easy run or a recovery in the plan, automatic detection
 //    counts only if the pattern is clear (no repeats from GPS noise).
-export const INTERVALS_VERSION = 5;
+// 6: laps after the end of the plan are cool-down (also more than one), and the
+//    plan goes on manual laps only where the durations match.
+export const INTERVALS_VERSION = 6;
 
 /** Cumulative distance recorded by the watch (m) at t seconds from the start. */
 export interface DistancePoint {
@@ -846,6 +848,12 @@ function lapFitsStep(lap: FitLap, step: WorkoutStepInput): boolean {
  * early are accepted, as long as almost all fixed-duration or distance segments match.
  */
 function matchLapsToSteps(rawLaps: FitLap[], steps: WorkoutStepInput[], tl: Timeline): Span[] | null {
+  const slowerThanEfforts = (spans: Span[], start: number, end: number) => {
+    const efforts = spans.filter((span) => span.kind === "work" || span.kind === "steady");
+    if (!efforts.length) return false;
+    const slowest = Math.min(...efforts.map((span) => meanSpeed(tl, span.start, span.end)));
+    return meanSpeed(tl, start, end) < slowest * EDGE_AS_EFFORT;
+  };
   const laps = withoutStubLap(rawLaps);
   if (laps.length < 3 || !steps.length) return null;
   const located = locateLaps(laps, tl);
@@ -873,10 +881,11 @@ function matchLapsToSteps(rawLaps: FitLap[], steps: WorkoutStepInput[], tl: Time
           s++;
           return;
         }
-        // An extra lap at the end: unwritten cool-down.
-        if (index === located.length - 1 && (!step || step.kind === "cooldown")) {
-          spans.push({ start, end, kind: "cooldown", label: step?.label?.trim() || STEP_LABELS.cooldown, step, lap });
-          s++;
+        // Laps after the end of the plan: unwritten or longer cool-down, also
+        // split in several laps (a walk in the middle). Only if slower than
+        // the repeats, otherwise it is an extra repeat and the laps don't follow the plan.
+        if (!step && slowerThanEfforts(spans, start, end)) {
+          spans.push({ start, end, kind: "cooldown", label: STEP_LABELS.cooldown, lap });
           return;
         }
         ok = false;
@@ -1227,9 +1236,20 @@ export function describeSegments(segments: IntervalSegment[]): string {
 /** Labels and targets of the declared structure on the laps, if they match. */
 function labelLaps(spans: Span[], steps: WorkoutStepInput[] | undefined): Span[] {
   if (!steps?.length) return spans;
-  let offset: number | null = null;
-  if (spans.length === steps.length) offset = 0;
-  else if (spans.length === steps.length + 2) offset = 1;
+  // The plan goes on the laps only where its repeats have the lap's duration
+  // (or distance): a count that adds up is not enough, an extra lap shifts
+  // everything. Recoveries may be longer than planned. Without measurable
+  // repeats, only an exact count (with or without warm-up and cool-down) counts.
+  const efforts = steps.filter((step) => isEffort(step) && step.completion_type !== "manual" && (step.completion_value ?? 0) > 0);
+  const fits = (offset: number) => {
+    if (spans.length < steps.length + offset) return false;
+    if (!efforts.length) return spans.length === steps.length + 2 * offset;
+    return steps.every((step, index) => {
+      const lap = spans[index + offset].lap;
+      return !efforts.includes(step) || !lap || lapFitsStep(lap, step);
+    });
+  };
+  const offset = [0, 1].find(fits);
   if (offset == null) return spans;
   return spans.map((span, index) => {
     const step = steps[index - offset!];
