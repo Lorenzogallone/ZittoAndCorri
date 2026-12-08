@@ -264,6 +264,12 @@
       "zones": "Heart rate zones",
       "zonesHint": "Heart rate zones · tap Heart rate",
       "pause": "Pause"
+    },
+    "zoom": {
+      "in": "Zoom in",
+      "out": "Zoom out",
+      "reset": "Whole run",
+      "segment": "Zoom to segment"
     }
   },
   "charts": {

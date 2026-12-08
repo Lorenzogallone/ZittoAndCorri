@@ -21,7 +21,7 @@ export function intensityTone(step: WorkoutStepInput, type?: WorkoutType | null)
 // On the hero card (lighter than cards in dark mode) the muted dark-theme strokes
 // (easy jog, walk) would disappear: fixed versions are used there.
 const ON_DARK = new Map<StepTone, string>([
-  [TONES.jog, "bg-sky-300"],
+  [TONES.jog, "bg-hero-foreground/60"],
   [TONES.walk, "bg-hero-foreground/35"],
 ]);
 

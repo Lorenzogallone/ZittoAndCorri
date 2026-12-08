@@ -22,7 +22,7 @@ const tone = (segment: IntervalSegment) => TONES[segmentToneKey(segment)];
 /** Segment dot: relative to the planned range if there is one, otherwise the type. */
 function dotTone(segment: IntervalSegment): string {
   if (segment.pace_deviation_s == null) return tone(segment).dot;
-  if (segment.pace_deviation_s < 0) return "bg-sky-500";
+  if (segment.pace_deviation_s < 0) return "bg-violet-500";
   if (segment.pace_deviation_s > 0) return "bg-amber-500";
   return "bg-emerald-500";
 }

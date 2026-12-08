@@ -1,12 +1,13 @@
 "use client";
 
-import { useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { useEffect, useId, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { useLocale, useTranslations } from "next-intl";
+import { Minus, Plus } from "lucide-react";
 import { useMeasuredWidth } from "@/components/charts/chart-utils";
 import { cn } from "@/lib/utils";
 import { formatDuration } from "@/lib/format";
 import { useSegmentSelection, useTrendCursor } from "@/components/activity/segment-selection";
-import { axisRange } from "@/lib/chart-scale";
+import { axisRange, clampWindow, windowTicks, zoomWindow, type TimeWindow } from "@/lib/chart-scale";
 import { valueAt, type TrendPause } from "@/lib/metrics/trend-series";
 import type { PaceTarget } from "@/lib/metrics/pace-targets";
 import type { HrZones } from "@/lib/metrics/zones";
@@ -59,8 +60,11 @@ const ZONE_BG: Record<ZoneKey, string> = {
 };
 const ZONE_ORDER: ZoneKey[] = ["z1", "z2", "z3", "z4", "z5"];
 
-/** Segments tinted behind the lines: the parts of a structured session, not warm-up, cool-down or km. */
-const TINTED = new Set(["work", "steady", "recovery"]);
+/**
+ * Segments tinted behind the lines: the efforts of a structured session. Recoveries
+ * stay clear (the gaps between the bands): gray would blend with elevation and pauses.
+ */
+const TINTED = new Set(["work", "steady"]);
 
 /** Lines from top to bottom, each in its own lane; elevation is the background. */
 const LINES: Key[] = ["pace", "hr", "cadence"];
@@ -68,6 +72,9 @@ const LINES: Key[] = ["pace", "hr", "cadence"];
 const LEGEND: Key[] = ["pace", "hr", "cadence", "elevation"];
 
 const HEIGHT = 220;
+/** Zoom controls: 44 pt touch targets, small marks. */
+const ZOOM_ICON = "pressable inline-flex size-11 items-center justify-center rounded-full text-muted-foreground outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/30 disabled:opacity-30";
+const ZOOM_TEXT = "pressable inline-flex min-h-11 items-center rounded-full px-2 text-micro font-medium text-primary outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/30";
 const PAD = { top: 10, right: 4, bottom: 22, left: 4 };
 /** Share of the height the elevation profile may take, from the bottom. */
 const ELEVATION_SHARE = 0.45;
@@ -80,6 +87,10 @@ const TAP_PX = 6;
 const MIN_PAUSE_S = 5;
 /** A target further than this from the run doesn't stretch the pace axis. */
 const TARGET_REACH_S = 60;
+/** Narrowest zoom: a minute of run across the whole chart. */
+const MIN_ZOOM_S = 60;
+/** Pinch below this finger distance (px) is too noisy to scale on. */
+const PINCH_MIN_PX = 24;
 
 /** Point closest to t (sorted series), if not too far away. */
 function nearest(points: Point[], t: number, tolerance: number): Point | null {
@@ -106,14 +117,6 @@ function average(key: Key, points: Point[]): string {
   // Average pace is distance over time: the mean of speeds, not of paces.
   if (key === "pace") return pace(values.length / values.reduce((sum, v) => sum + 1 / v, 0));
   return SPECS[key].format(values.reduce((sum, v) => sum + v, 0) / values.length);
-}
-
-/** Time ticks every 5/10/15/20/30/60 minutes, at most five. */
-function timeTicks(span: number): number[] {
-  const step = [300, 600, 900, 1200, 1800, 3600, 7200].find((s) => span / s <= 5) ?? 7200;
-  const ticks: number[] = [];
-  for (let t = step; t < span; t += step) ticks.push(t);
-  return ticks;
 }
 
 /**
@@ -156,6 +159,88 @@ export function OverlayChart({
   const [focus, setFocus] = useState<Key | null>(null);
   const press = useRef<{ x: number; at: number } | null>(null);
   const { segments, selected, toggle } = useSegmentSelection();
+  // Zoom: null = the whole run. Pinch on the phone, ⌘/ctrl + wheel or
+  // trackpad pinch on the computer, + and − buttons everywhere.
+  const [view, setView] = useState<TimeWindow | null>(null);
+  const svgRef = useRef<SVGSVGElement | null>(null);
+  const pointers = useRef(new Map<number, number>());
+  const pinch = useRef<{ dist: number; view: TimeWindow; anchor: number } | null>(null);
+  /** A two-finger gesture is (or was, until every finger lifts) in progress: no scrub, no tap. */
+  const gesturing = useRef(false);
+  const safari = useRef<{ scale: number } | null>(null);
+  const zoomedRef = useRef(false);
+  useEffect(() => {
+    zoomedRef.current = view != null;
+  }, [view]);
+  const clipId = `trend-clip-${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
+  const mounted = width > 0;
+  // Time range of the run, for the native listeners (the same one the drawing uses).
+  const times = Object.values(series).flatMap((points) => (points && points.length >= 2 ? [points[0].t, points[points.length - 1].t] : []));
+  const runFrom = times.length ? Math.min(...times) : 0;
+  const runTo = times.length ? Math.max(...times) : 0;
+
+  // Native, non-passive listeners: React's onWheel can't stop the page scroll.
+  useEffect(() => {
+    const svg = svgRef.current;
+    if (!mounted || !svg) return;
+    if (runTo - runFrom <= 0) return;
+    /** Share of the plot width at clientX (0 = left edge of the lines). */
+    const ratioAt = (clientX: number) => {
+      const rect = svg.getBoundingClientRect();
+      return Math.min(1, Math.max(0, (clientX - rect.left - PAD.left) / Math.max(1, rect.width - PAD.left - PAD.right)));
+    };
+    const apply = (next: (current: TimeWindow) => TimeWindow) =>
+      setView((current) => {
+        const window = clampWindow(next(current ?? { from: runFrom, to: runTo }), runFrom, runTo, MIN_ZOOM_S);
+        return window.to - window.from >= runTo - runFrom - 0.5 ? null : window;
+      });
+    const zoomAt = (clientX: number, factor: number) => {
+      const ratio = ratioAt(clientX);
+      apply((current) => zoomWindow(current, current.from + ratio * (current.to - current.from), factor, runFrom, runTo, MIN_ZOOM_S));
+    };
+    const onWheel = (event: WheelEvent) => {
+      if (event.ctrlKey || event.metaKey) {
+        // ⌘/ctrl + wheel, and the trackpad pinch in Chrome and Firefox.
+        event.preventDefault();
+        zoomAt(event.clientX, Math.exp(event.deltaY * 0.01));
+      } else if (zoomedRef.current && Math.abs(event.deltaX) > Math.abs(event.deltaY)) {
+        // Zoomed in: a sideways swipe on the trackpad moves along the run.
+        event.preventDefault();
+        const share = event.deltaX / Math.max(1, svg.getBoundingClientRect().width);
+        apply((current) => ({ from: current.from + share * (current.to - current.from), to: current.to + share * (current.to - current.from) }));
+      }
+    };
+    // Safari (macOS and iOS) sends its own pinch events: they must not zoom the page.
+    type GestureLike = Event & { scale: number; clientX: number };
+    const onGestureStart = (event: Event) => {
+      event.preventDefault();
+      safari.current = { scale: 1 };
+    };
+    const onGestureChange = (event: Event) => {
+      event.preventDefault();
+      const gesture = event as GestureLike;
+      // On the phone the pointers already drive the pinch.
+      if (!safari.current || pointers.current.size >= 2 || !gesture.scale) return;
+      const factor = safari.current.scale / gesture.scale;
+      safari.current.scale = gesture.scale;
+      zoomAt(gesture.clientX, factor);
+    };
+    const onGestureEnd = (event: Event) => {
+      event.preventDefault();
+      safari.current = null;
+    };
+    svg.addEventListener("wheel", onWheel, { passive: false });
+    svg.addEventListener("gesturestart", onGestureStart);
+    svg.addEventListener("gesturechange", onGestureChange);
+    svg.addEventListener("gestureend", onGestureEnd);
+    return () => {
+      svg.removeEventListener("wheel", onWheel);
+      svg.removeEventListener("gesturestart", onGestureStart);
+      svg.removeEventListener("gesturechange", onGestureChange);
+      svg.removeEventListener("gestureend", onGestureEnd);
+    };
+  }, [mounted, runFrom, runTo]);
+
   const available = LEGEND.filter((key) => (series[key]?.length ?? 0) >= 2);
   if (!available.length) return null;
 
@@ -166,7 +251,19 @@ export function OverlayChart({
   const innerW = Math.max(0, width - PAD.left - PAD.right);
   const innerH = HEIGHT - PAD.top - PAD.bottom;
   const bottom = PAD.top + innerH;
-  const x = (time: number) => PAD.left + ((time - t0) / span) * innerW;
+  // Visible window: the axis, bands and marks follow it; the vertical
+  // ranges stay those of the whole run, so the lanes don't jump while zooming.
+  const win = view ? clampWindow(view, t0, t1, MIN_ZOOM_S) : { from: t0, to: t1 };
+  const vt0 = win.from;
+  const vt1 = win.to;
+  const vspan = Math.max(1, vt1 - vt0);
+  const zoomed = vspan < span - 0.5;
+  const x = (time: number) => PAD.left + ((time - vt0) / vspan) * innerW;
+  const setWindow = (next: TimeWindow | null) => {
+    if (!next) return setView(null);
+    const window = clampWindow(next, t0, t1, MIN_ZOOM_S);
+    setView(window.to - window.from >= span - 0.5 ? null : window);
+  };
 
   // Lanes: lines share the height top to bottom; without elevation they get all of it.
   const lines = LINES.filter((key) => available.includes(key));
@@ -200,11 +297,14 @@ export function OverlayChart({
     // Breaks (walking without pace, sensor gaps): new segment.
     const steps = points.slice(1).map((p, i) => p.t - points[i].t).sort((a, b) => a - b);
     const gap = Math.max(10, (steps[Math.floor(steps.length / 2)] ?? 1) * 4);
-    const d = points
-      .map((p, i) => `${i === 0 || p.t - points[i - 1].t > gap ? "M" : "L"}${x(p.t).toFixed(1)},${y(p.v).toFixed(1)}`)
+    // Only the points in view (plus a margin): the rest is clipped anyway.
+    const margin = gap + vspan * 0.02;
+    const shown = zoomed ? points.filter((p) => p.t >= vt0 - margin && p.t <= vt1 + margin) : points;
+    const d = shown
+      .map((p, i) => `${i === 0 || p.t - shown[i - 1].t > gap ? "M" : "L"}${x(p.t).toFixed(1)},${y(p.v).toFixed(1)}`)
       .join(" ");
-    const fill = spec.area
-      ? `${d} L${x(points[points.length - 1].t).toFixed(1)},${bottom} L${x(points[0].t).toFixed(1)},${bottom} Z`
+    const fill = spec.area && shown.length >= 2
+      ? `${d} L${x(shown[shown.length - 1].t).toFixed(1)},${bottom} L${x(shown[0].t).toFixed(1)},${bottom} Z`
       : null;
     return { key, spec, points, min, max, y, d, fill, gap, average: average(key, points) };
   });
@@ -227,8 +327,8 @@ export function OverlayChart({
   const paceLine = drawn.find((line) => line.key === "pace");
   const targetBands = paceLine
     ? paceTargets.flatMap((target) => {
-        const left = x(Math.max(t0, target.from));
-        const right = x(Math.min(t1, target.to));
+        const left = x(Math.max(vt0, target.from));
+        const right = x(Math.min(vt1, target.to));
         const fast = target.min ?? target.max;
         const slow = target.max ?? target.min;
         if (fast == null || slow == null || right <= left) return [];
@@ -237,33 +337,73 @@ export function OverlayChart({
         return [{ left, right, top: Math.min(top, bottom), height: Math.max(1.5, Math.abs(bottom - top)) }];
       })
     : [];
-  const marks = pauses.filter((pause) => pause.s >= MIN_PAUSE_S && pause.t > t0 && pause.t < t1);
-  const pauseNear = (time: number) => marks.find((pause) => Math.abs(pause.t - time) <= Math.max(15, span / 100));
+  const marks = pauses.filter((pause) => pause.s >= MIN_PAUSE_S && pause.t > vt0 && pause.t < vt1);
+  const pauseNear = (time: number) => marks.find((pause) => Math.abs(pause.t - time) <= Math.max(15, vspan / 100));
 
   const timeAt = (clientX: number, rect: DOMRect) =>
-    t0 + Math.min(1, Math.max(0, (clientX - rect.left - PAD.left) / Math.max(1, innerW))) * span;
+    vt0 + Math.min(1, Math.max(0, (clientX - rect.left - PAD.left) / Math.max(1, innerW))) * vspan;
   const segmentAt = (time: number) => segments.find((segment) => time >= segment.movingStart && time < segment.movingEnd);
+  const releasePointer = (id: number) => {
+    pointers.current.delete(id);
+    if (pointers.current.size < 2) pinch.current = null;
+    if (pointers.current.size === 0) gesturing.current = false;
+  };
   const onPointerDown = (event: PointerEvent<SVGSVGElement>) => {
+    if (event.pointerType !== "mouse") pointers.current.set(event.pointerId, event.clientX);
+    if (pointers.current.size >= 2) {
+      // Second finger: a pinch starts, the scrub and the tap stop.
+      const [a, b] = [...pointers.current.values()];
+      const rect = event.currentTarget.getBoundingClientRect();
+      pinch.current = { dist: Math.max(PINCH_MIN_PX, Math.abs(a - b)), view: win, anchor: timeAt((a + b) / 2, rect) };
+      gesturing.current = true;
+      press.current = null;
+      setCursor(null);
+      return;
+    }
     press.current = { x: event.clientX, at: event.timeStamp };
     setCursor(timeAt(event.clientX, event.currentTarget.getBoundingClientRect()));
   };
+  const onPointerMove = (event: PointerEvent<SVGSVGElement>) => {
+    if (pointers.current.has(event.pointerId)) pointers.current.set(event.pointerId, event.clientX);
+    const start = pinch.current;
+    if (start && pointers.current.size >= 2) {
+      // The time that was between the fingers stays between them: spreading
+      // zooms in, moving both fingers slides along the run.
+      const [a, b] = [...pointers.current.values()];
+      const rect = event.currentTarget.getBoundingClientRect();
+      const width = (start.view.to - start.view.from) * (start.dist / Math.max(PINCH_MIN_PX, Math.abs(a - b)));
+      const clamped = Math.min(span, Math.max(MIN_ZOOM_S, width));
+      const ratio = Math.min(1, Math.max(0, ((a + b) / 2 - rect.left - PAD.left) / Math.max(1, innerW)));
+      const from = start.anchor - ratio * clamped;
+      setWindow({ from, to: from + clamped });
+      return;
+    }
+    if (gesturing.current) return;
+    setCursor(timeAt(event.clientX, event.currentTarget.getBoundingClientRect()));
+  };
   const onPointerUp = (event: PointerEvent<SVGSVGElement>) => {
+    releasePointer(event.pointerId);
     const start = press.current;
     press.current = null;
     if (!start || Math.abs(event.clientX - start.x) > TAP_PX || event.timeStamp - start.at > TAP_MS) return;
     const segment = segmentAt(timeAt(event.clientX, event.currentTarget.getBoundingClientRect()));
     if (segment) toggle(segment.index);
   };
+  const zoomBy = (factor: number, anchor = cursor ?? (vt0 + vt1) / 2) =>
+    setWindow(zoomWindow(win, anchor, factor, t0, t1, MIN_ZOOM_S));
   const onKeyDown = (event: KeyboardEvent<SVGSVGElement>) => {
-    const step = (event.shiftKey ? 5 : 1) * Math.max(10, span / 60);
-    const from = cursor ?? t0;
+    const step = (event.shiftKey ? 5 : 1) * Math.max(10, vspan / 60);
+    const from = cursor ?? vt0;
     const moves: Record<string, number> = {
-      ArrowRight: Math.min(t1, from + step),
-      ArrowLeft: Math.max(t0, from - step),
-      Home: t0,
-      End: t1,
+      ArrowRight: Math.min(vt1, from + step),
+      ArrowLeft: Math.max(vt0, from - step),
+      Home: vt0,
+      End: vt1,
     };
     if (event.key in moves) setCursor(moves[event.key]);
+    else if (event.key === "+" || event.key === "=") zoomBy(0.5);
+    else if (event.key === "-") zoomBy(2);
+    else if (event.key === "0") setWindow(null);
     else if (event.key === "Escape") setCursor(null);
     else if ((event.key === "Enter" || event.key === " ") && cursor != null) {
       const segment = segmentAt(cursor);
@@ -286,13 +426,22 @@ export function OverlayChart({
         kmLabel ? t("atKm", { time: formatDuration(cursor - t0), km: kmLabel }) : t("at", { time: formatDuration(cursor - t0) }),
         near ? t("pause", { duration: near.s < 60 ? `${Math.round(near.s)} s` : formatDuration(near.s) }) : null,
       ].filter(Boolean).join(" · ");
-  // Labels are about 45 px wide: none may touch 0:00 or the total time.
-  const ticks = timeTicks(span).filter((tick) => x(t0 + tick) > PAD.left + 40 && x(t0 + tick) < PAD.left + innerW - 64);
+  // Labels are about 45 px wide: none may touch the times at the edges.
+  const ticks = windowTicks(win, t0).filter((tick) => x(t0 + tick) > PAD.left + 40 && x(t0 + tick) < PAD.left + innerW - 64);
+  const chosen = segments.find((segment) => segment.index === selected) ?? null;
+  const chosenWindow = chosen
+    ? (() => {
+        const pad = Math.max(20, (chosen.movingEnd - chosen.movingStart) * 0.15);
+        return clampWindow({ from: chosen.movingStart - pad, to: chosen.movingEnd + pad }, t0, t1, MIN_ZOOM_S);
+      })()
+    : null;
+  /** The chosen segment is not what's on screen yet: offer to zoom on it. */
+  const canZoomChosen = chosenWindow != null && (!zoomed || Math.abs(chosenWindow.from - vt0) > 1 || Math.abs(chosenWindow.to - vt1) > 1);
 
   // Key for what sits behind the lines: session parts, target pace, zones, pauses.
   const tones = [...new Set(
     segments
-      .filter((segment) => TINTED.has(segment.kind) && segment.movingEnd > t0 && segment.movingStart < t1)
+      .filter((segment) => TINTED.has(segment.kind) && segment.movingEnd > vt0 && segment.movingStart < vt1)
       .map((segment) => segmentToneKey(segment)),
   )] as ToneKey[];
   const hasKey = tones.length > 0 || targetBands.length > 0 || zoneBands.length > 0 || marks.length > 0;
@@ -315,15 +464,17 @@ export function OverlayChart({
       <div ref={ref} className="relative" style={{ height: HEIGHT }}>
         {width > 0 && (
           <svg
+            ref={svgRef}
             width={width}
             height={HEIGHT}
             tabIndex={0}
             className="touch-pan-y select-none overflow-visible rounded-md outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring/40"
-            onPointerMove={(event) => setCursor(timeAt(event.clientX, event.currentTarget.getBoundingClientRect()))}
+            onPointerMove={onPointerMove}
             onPointerDown={onPointerDown}
             onPointerUp={onPointerUp}
             onPointerLeave={() => setCursor(null)}
-            onPointerCancel={() => {
+            onPointerCancel={(event) => {
+              releasePointer(event.pointerId);
               press.current = null;
               setCursor(null);
             }}
@@ -331,8 +482,8 @@ export function OverlayChart({
             onBlur={() => setCursor(null)}
             role="slider"
             aria-label={t("chartAria", { series: available.map((key) => t(`series.${key}`).toLowerCase()).join(", ") })}
-            aria-valuemin={0}
-            aria-valuemax={Math.round(span)}
+            aria-valuemin={Math.round(vt0 - t0)}
+            aria-valuemax={Math.round(vt1 - t0)}
             aria-valuenow={Math.round((cursor ?? t0) - t0)}
             aria-valuetext={[caption, ...legend.map((item) => `${item.label} ${item.value} ${item.unit}`)].join(", ")}
           >
@@ -363,6 +514,12 @@ export function OverlayChart({
                 {band.zone.toUpperCase()}
               </text>
             ))}
+            <defs>
+              <clipPath id={clipId}>
+                <rect x={PAD.left} y={0} width={innerW} height={HEIGHT} />
+              </clipPath>
+            </defs>
+            <g clipPath={`url(#${clipId})`}>
             {/* Target pace of the planned session: a band (or a line) in the pace lane. */}
             {targetBands.map((band, i) => (
               <rect
@@ -397,7 +554,7 @@ export function OverlayChart({
                 const right = x(Math.min(t1, segment.movingEnd));
                 const active = segment.index === selected;
                 const tinted = TINTED.has(segment.kind);
-                const base = segment.kind === "recovery" ? 0.05 : 0.1;
+                const base = 0.1;
                 return right > left ? (
                   <rect
                     key={segment.index}
@@ -419,8 +576,10 @@ export function OverlayChart({
                 <rect x={x(pause.t) + 1} y={PAD.top - 1} width={2.5} height={7} rx={0.5} fill="var(--muted-foreground)" />
               </g>
             ))}
-            <text x={PAD.left} y={HEIGHT - 5} className="fill-muted-foreground text-micro">0:00</text>
-            <text x={PAD.left + innerW} y={HEIGHT - 5} textAnchor="end" className="fill-muted-foreground text-micro tabular-nums">{formatDuration(span)}</text>
+            </g>
+            <text x={PAD.left} y={HEIGHT - 5} className="fill-muted-foreground text-micro tabular-nums">{formatDuration(vt0 - t0)}</text>
+            <text x={PAD.left + innerW} y={HEIGHT - 5} textAnchor="end" className="fill-muted-foreground text-micro tabular-nums">{formatDuration(vt1 - t0)}</text>
+            <g clipPath={`url(#${clipId})`}>
             {layers.map(({ key, spec, d, fill }) => (
               <g key={key} className="transition-opacity duration-200 motion-reduce:transition-none" opacity={dim(key) ? 0.2 : 1}>
                 {fill && <path d={fill} fill={spec.color} opacity={0.16} />}
@@ -446,13 +605,34 @@ export function OverlayChart({
                 })}
               </g>
             )}
+            </g>
           </svg>
         )}
       </div>
 
       {/* Legend and readout in one: averages at rest, the values under the finger while scrubbing. */}
       <div className="mt-3 border-t border-border pt-2.5">
-        <p className="mb-1.5 text-micro text-muted-foreground tabular-nums">{caption}</p>
+        <div className="mb-1.5 flex items-center justify-between gap-2">
+          <p className="min-w-0 truncate text-micro text-muted-foreground tabular-nums">{caption}</p>
+          <div className="-my-3 -mr-2 flex shrink-0 items-center">
+            {/* One text action at a time, so the caption keeps its room on a phone. */}
+            {canZoomChosen ? (
+              <button type="button" onClick={() => setWindow(chosenWindow)} className={ZOOM_TEXT}>
+                {t("zoom.segment")}
+              </button>
+            ) : zoomed && (
+              <button type="button" onClick={() => setWindow(null)} className={ZOOM_TEXT}>
+                {t("zoom.reset")}
+              </button>
+            )}
+            <button type="button" onClick={() => zoomBy(2)} disabled={!zoomed} aria-label={t("zoom.out")} className={ZOOM_ICON}>
+              <Minus className="size-4" aria-hidden />
+            </button>
+            <button type="button" onClick={() => zoomBy(0.5)} disabled={vspan <= MIN_ZOOM_S + 0.5} aria-label={t("zoom.in")} className={ZOOM_ICON}>
+              <Plus className="size-4" aria-hidden />
+            </button>
+          </div>
+        </div>
         <div className="grid gap-1" style={{ gridTemplateColumns: `repeat(${legend.length}, minmax(0, 1fr))` }}>
           {legend.map(({ key, color, label, value, unit }) => (
             <button

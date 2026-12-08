@@ -264,6 +264,12 @@
       "zones": "Zone cardio",
       "zonesHint": "Zone cardio · tocca Cuore",
       "pause": "Pausa"
+    },
+    "zoom": {
+      "in": "Ingrandisci",
+      "out": "Riduci",
+      "reset": "Tutta la corsa",
+      "segment": "Ingrandisci il tratto"
     }
   },
   "charts": {

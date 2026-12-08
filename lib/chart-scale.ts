@@ -49,3 +49,41 @@ export function smoothSeries(points: ChartPoint[], windowS: number): ChartPoint[
   }
   return out;
 }
+
+/** Visible time window of a zoomable chart. */
+export interface TimeWindow {
+  from: number;
+  to: number;
+}
+
+/**
+ * Window kept inside [min, max] and at least `minSpan` wide (or the whole
+ * range if shorter): moved back in, never squashed, when it overflows an edge.
+ */
+export function clampWindow(view: TimeWindow, min: number, max: number, minSpan: number): TimeWindow {
+  const full = max - min;
+  const span = Math.min(full, Math.max(minSpan, view.to - view.from));
+  const from = Math.min(max - span, Math.max(min, view.from));
+  return { from, to: from + span };
+}
+
+/**
+ * Zoom around an anchor: the time under the finger (or the mouse) stays at the
+ * same place on screen. `factor` < 1 zooms in, > 1 zooms out.
+ */
+export function zoomWindow(view: TimeWindow, anchor: number, factor: number, min: number, max: number, minSpan: number): TimeWindow {
+  const ratio = (anchor - view.from) / Math.max(1e-9, view.to - view.from);
+  const span = Math.min(max - min, Math.max(minSpan, (view.to - view.from) * factor));
+  return clampWindow({ from: anchor - ratio * span, to: anchor - ratio * span + span }, min, max, minSpan);
+}
+
+/** Time grid inside a window: every 1/2/5/10/15/20/30/60 minutes, at most five lines, on round elapsed times. */
+export function windowTicks(view: TimeWindow, origin: number): number[] {
+  const span = view.to - view.from;
+  const step = [60, 120, 300, 600, 900, 1200, 1800, 3600, 7200].find((s) => span / s <= 5) ?? 7200;
+  const ticks: number[] = [];
+  for (let t = Math.ceil((view.from - origin) / step) * step; origin + t < view.to; t += step) {
+    if (origin + t > view.from) ticks.push(t);
+  }
+  return ticks;
+}

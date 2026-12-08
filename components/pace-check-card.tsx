@@ -7,12 +7,12 @@ import type { PaceCheck } from "@/lib/metrics/pace-check";
 
 const STATUS = {
   on_target: { labelKey: "onTarget", dot: "bg-emerald-500" },
-  fast: { labelKey: "fast", dot: "bg-sky-500" },
+  fast: { labelKey: "fast", dot: "bg-violet-500" },
   slow: { labelKey: "slow", dot: "bg-amber-500" },
 } as const;
 
 function repTone(deviation: number): string {
-  if (deviation < 0) return "border-sky-500/40 text-sky-700 dark:text-sky-300";
+  if (deviation < 0) return "border-violet-500/40 text-violet-700 dark:text-violet-300";
   if (deviation > 0) return "border-amber-500/50 text-amber-700 dark:text-amber-300";
   return "border-emerald-500/40 text-emerald-700 dark:text-emerald-300";
 }

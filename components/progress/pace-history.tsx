@@ -12,7 +12,7 @@ export interface PaceSession {
 
 const STATUS_TONE = {
   on_target: "bg-emerald-500",
-  fast: "bg-sky-500",
+  fast: "bg-violet-500",
   slow: "bg-amber-500",
 } as const;
 
