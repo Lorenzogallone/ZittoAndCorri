@@ -62,6 +62,19 @@
       }
     }
   },
+  "recentRun": {
+    "titleRun": "Run just done",
+    "titleActivity": "{sport} just done",
+    "plannedDone": "{when} · {workout} ✓",
+    "distance": "Distance",
+    "time": "Time",
+    "pace": "Pace",
+    "analyze": "Analyze the run with the coach",
+    "analyzing": "The coach is analyzing your run…",
+    "readAnalysis": "Read the coach's analysis",
+    "open": "See the run",
+    "dismiss": "Hide"
+  },
   "today": {
     "weekdays": {
       "mon": "M",
@@ -83,7 +96,9 @@
     "recoveryText": "I'll set up a few recovery days for you.",
     "planRecovery": "Plan recovery",
     "sessionDone": "Done",
-    "thisWeek": "This week"
+    "thisWeek": "This week",
+    "nextOn": "Next · {when}",
+    "details": "Details"
   },
   "upcoming": {
     "title": "Coming up",

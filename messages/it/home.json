@@ -62,6 +62,19 @@
       }
     }
   },
+  "recentRun": {
+    "titleRun": "Corsa appena fatta",
+    "titleActivity": "{sport} appena fatta",
+    "plannedDone": "{when} · {workout} ✓",
+    "distance": "Distanza",
+    "time": "Tempo",
+    "pace": "Passo",
+    "analyze": "Analizza la corsa con il coach",
+    "analyzing": "Il coach sta analizzando la corsa…",
+    "readAnalysis": "Leggi l'analisi del coach",
+    "open": "Vedi la corsa",
+    "dismiss": "Nascondi"
+  },
   "today": {
     "weekdays": {
       "mon": "L",
@@ -83,7 +96,9 @@
     "recoveryText": "Ti preparo qualche giorno di recupero.",
     "planRecovery": "Pianifica il recupero",
     "sessionDone": "Fatta",
-    "thisWeek": "Questa settimana"
+    "thisWeek": "Questa settimana",
+    "nextOn": "Prossima · {when}",
+    "details": "Dettagli"
   },
   "upcoming": {
     "title": "Poi in programma",

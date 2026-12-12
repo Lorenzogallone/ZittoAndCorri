@@ -1,6 +1,7 @@
 import { Suspense } from "react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { cookies } from "next/headers";
 import { getLocale, getTranslations } from "next-intl/server";
 import { Plus } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
@@ -11,6 +12,8 @@ import { TodayCard } from "@/components/home/today-card";
 import { GettingStarted } from "@/components/home/getting-started";
 import { GoalCard, UpcomingCard } from "@/components/home/desktop-cards";
 import { SyncHealthBanner } from "@/components/home/sync-health-banner";
+import { RecentRunCard, type RecentRun } from "@/components/home/recent-run-card";
+import { recentRunSince, SEEN_RUN_COOKIE } from "@/lib/seen-run";
 import { loadSyncIssues } from "@/lib/sync-health-data";
 import { trainingPhases } from "@/lib/plan/phases";
 import { addDays, daysBetween, mondayOf, romeDay, romeHour } from "@/lib/local-date";
@@ -72,7 +75,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ p
   // Margin around the week: a session counts as done even with a run
   // up to two days before or after (matchPlan).
   const range = matchWindow(monday, sunday);
-  const [goalRes, nextRes, weekPlanRes, weekActivitiesRes, messagesRes, proposalsRes, aiStatus, pendingEvaluationsRes, firstRun, syncIssues] = await Promise.all([
+  const [goalRes, nextRes, weekPlanRes, weekActivitiesRes, messagesRes, proposalsRes, aiStatus, pendingEvaluationsRes, firstRun, syncIssues, recentRes, cookieStore] = await Promise.all([
     supabase.from("goals").select("race_name, race_date, distance_m, target_time_s, created_at").eq("user_id", user.id).eq("is_active", true).maybeSingle<Pick<Goal, "race_name" | "race_date" | "distance_m" | "target_time_s" | "created_at">>(),
     // The first is the featured session; the others go in the desktop column.
     supabase.from("planned_workouts").select("*").eq("user_id", user.id).eq("status", "planned").gte("date", today).order("date").order("created_at").limit(8).returns<PlannedWorkout[]>(),
@@ -84,6 +87,9 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ p
     supabase.from("ai_jobs").select("id", { count: "exact", head: true }).eq("user_id", user.id).eq("kind", "evaluation").eq("status", "pending").gte("created_at", staleAiJobCutoff()),
     firstRunSteps(supabase, user.id),
     loadSyncIssues(supabase, user.id),
+    // The latest activity of the last 24 hours: featured until it is opened.
+    supabase.from("activities").select("id, started_at, sport, distance_m, duration_s, moving_time_s, avg_pace_s_km").eq("user_id", user.id).is("excluded_at", null).gte("started_at", recentRunSince()).order("started_at", { ascending: false }).limit(1).maybeSingle<RecentRun>(),
+    cookies(),
   ]);
 
   const authName = typeof user.user_metadata?.full_name === "string"
@@ -92,25 +98,36 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ p
       ? user.user_metadata.name
       : null;
   const name = authName?.split(" ")[0] ?? user.email?.split("@")[0] ?? t("fallbackName");
-  // All sessions of the next scheduled day (even two or more), in their
-  // order. Today the ones already run are marked done and the first to do is featured.
-  const nextSessions = sortByDayOrder(nextRes.data ?? []);
-  const nextDate = nextSessions[0]?.date ?? null;
-  const daySessions = nextSessions.filter((workout) => workout.date === nextDate);
-  const upcoming = nextSessions.filter((workout) => workout.date !== nextDate);
-  // Done: with a run today or, if moved, on a nearby day.
+  // Done: with a run that day or, if moved, on a nearby day.
   const legacySteps = (workout: PlannedWorkout) => workoutStepsOrLegacy(workout.workout_steps, workout);
+  const weekPlan = weekPlanRes.data ?? [];
   const weekMatch = matchPlan(
-    (weekPlanRes.data ?? []).map((workout) => ({ ...workout, workout_steps: legacySteps(workout) })),
+    weekPlan.map((workout) => ({ ...workout, workout_steps: legacySteps(workout) })),
     withinWindow(weekActivitiesRes.data ?? [], range),
   );
-  const doneToday = nextDate === today
-    ? new Set(daySessions.filter((workout) => weekMatch.has(workout.id)).map((workout) => workout.id))
-    : new Set<string>();
-  const next = daySessions.find((workout) => !doneToday.has(workout.id)) ?? daySessions[0] ?? null;
+  // The next session is the first one not run yet: today's, once done,
+  // gives way to the following one. All sessions of that day (even two
+  // or more) stay together, in their order, with the ones done marked.
+  const nextSessions = sortByDayOrder(nextRes.data ?? []);
+  const toDo = nextSessions.filter((workout) => !weekMatch.has(workout.id));
+  const nextDate = toDo[0]?.date ?? null;
+  const daySessions = nextSessions.filter((workout) => workout.date === nextDate);
+  const upcoming = toDo.filter((workout) => workout.date !== nextDate);
+  const next = daySessions.find((workout) => !weekMatch.has(workout.id)) ?? null;
   const sameDay = daySessions
     .filter((workout) => workout.id !== next?.id)
-    .map((workout) => ({ workout, done: doneToday.has(workout.id) }));
+    .map((workout) => ({ workout, done: weekMatch.has(workout.id) }));
+
+  // Run just done and not opened yet: it comes first, with its analysis.
+  const recent = recentRes.data && cookieStore.get(SEEN_RUN_COOKIE)?.value !== recentRes.data.id ? recentRes.data : null;
+  const [recentEvaluation, recentJob] = recent
+    ? await Promise.all([
+      supabase.from("evaluations").select("summary").eq("activity_id", recent.id).eq("user_id", user.id).order("created_at", { ascending: false }).limit(1).maybeSingle<{ summary: string | null }>(),
+      supabase.from("ai_jobs").select("id", { count: "exact", head: true }).eq("user_id", user.id).eq("kind", "evaluation").eq("ref_id", recent.id).eq("status", "pending").gte("created_at", staleAiJobCutoff()),
+    ])
+    : [null, null];
+  const recentWorkoutId = recent ? [...weekMatch].find(([, activityId]) => activityId === recent.id)?.[0] : undefined;
+  const recentWorkout = weekPlan.find((workout) => workout.id === recentWorkoutId) ?? null;
   const goal = goalRes.data;
   const phases = goal ? trainingPhases({ race_date: goal.race_date, distance_m: goal.distance_m, start_date: romeDay(goal.created_at), today }) : null;
   const week = buildDays(monday, 7, today, weekPlanRes.data ?? [], weekActivitiesRes.data ?? [], legacySteps);
@@ -134,8 +151,8 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ p
           {/* No big title: the home H1 is the next session. */}
           <div className="mb-4 flex shrink-0 items-center justify-between gap-3 pt-1 3xl:col-span-2">
             <div className="min-w-0">
-              <p className="eyebrow truncate">{t(`greeting.${greetingKey()}`, { name })}</p>
-              <p className="mt-1 text-caption text-muted-foreground first-letter:uppercase">{longDate(today, locale)}</p>
+              <p className="eyebrow truncate">{longDate(today, locale)}</p>
+              <p className="mt-1 truncate font-display text-title font-bold tracking-tight">{t(`greeting.${greetingKey()}`, { name })}</p>
             </div>
             <Link
               href="/activities/new"
@@ -149,8 +166,20 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ p
           <div className="contents 3xl:block">
             {/* Sync in error or stale data: one line above the session. */}
             <SyncHealthBanner issues={syncIssues} className="mb-3 shrink-0" />
+            {recent && (
+              <div className="mb-3 shrink-0">
+                <RecentRunCard
+                  run={recent}
+                  workout={recentWorkout}
+                  summary={recentEvaluation?.data?.summary ?? null}
+                  analyzing={(recentJob?.count ?? 0) > 0}
+                  aiReady={aiStatus.chat.active !== null}
+                  today={today}
+                />
+              </div>
+            )}
             <div className="mb-3 shrink-0">
-              <TodayCard next={next} sameDay={sameDay} sessionsThatDay={daySessions.length} today={today} heat={heat} week={week} race={race} />
+              <TodayCard next={next} sameDay={sameDay} sessionsThatDay={daySessions.length} today={today} heat={heat} week={week} race={race} compact={recent !== null} />
             </div>
             {/* First use: three steps above the chat; hides itself once steps are done. */}
             <GettingStarted {...firstRun} aiReady={aiStatus.chat.active !== null} className="mb-3 shrink-0" />

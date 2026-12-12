@@ -1,12 +1,12 @@
 import Link from "next/link";
-import { ChevronRight, Flag, ThermometerSun } from "lucide-react";
+import { ChevronRight, Clock, Flag, Route, ThermometerSun } from "lucide-react";
 import { useLocale, useTranslations } from "next-intl";
 import { intlLocale, type Locale } from "@/i18n/config";
 import { cn } from "@/lib/utils";
 import { WorkoutGraph } from "@/components/workout-graph";
 import { DayStateIcon } from "@/components/day-state-icon";
 import { planRecovery } from "@/app/plan/actions";
-import { typeLabel } from "@/lib/activity-meta";
+import { TYPE_COLORS, typeLabel } from "@/lib/activity-meta";
 import { workoutHeadline } from "@/lib/workout-guide";
 import { workoutStepsOrLegacy } from "@/lib/workout-steps";
 import { estimateWorkout } from "@/lib/workout-estimate";
@@ -36,9 +36,17 @@ interface Props {
   heat: HeatInfo | null;
   week: WeekDay[];
   race: { name: string; date: string } | null;
+  /** A run just done takes the top spot: the next session shrinks to one row. */
+  compact?: boolean;
 }
 
-function NextWorkout({ next, today, heat, sessionsThatDay }: Pick<Props, "next" | "today" | "heat" | "sessionsThatDay">) {
+/** Type pill, coloured like the rest of the app. */
+function TypePill({ type }: { type: PlannedWorkout["type"] }) {
+  const tl = useTranslations("labels");
+  return <span className={cn("shrink-0 rounded-full px-2.5 py-0.5 text-caption font-semibold", TYPE_COLORS[type])}>{typeLabel(tl, type)}</span>;
+}
+
+function NextWorkout({ next, today, heat, sessionsThatDay, compact }: Pick<Props, "next" | "today" | "heat" | "sessionsThatDay" | "compact">) {
   const t = useTranslations("home.today");
   const tl = useTranslations("labels");
   const locale = useLocale() as Locale;
@@ -60,25 +68,49 @@ function NextWorkout({ next, today, heat, sessionsThatDay }: Pick<Props, "next" 
   const meters = plannedMeters({ ...next, workout_steps: steps });
   const seconds = next.target_duration_s ?? estimateWorkout(steps).seconds;
   const headline = workoutHeadline(steps, locale) ?? (meters > 0 ? kmText(meters, locale) : typeLabel(tl, next.type));
-  const meta = [meters > 0 ? `≈ ${kmText(meters, locale)}` : null, seconds ? `${Math.round(seconds / 60)} min` : null].filter(Boolean).join(" · ");
+  const when = [relativeDayLabel(next.date, today, locale), sessionPlacement(tl, next, sessionsThatDay)].filter(Boolean).join(" · ");
+
+  if (compact) {
+    return (
+      <Link href={`/plan/${next.id}`} className="surface flex items-center gap-3 px-4 py-3 transition-transform active:scale-[0.99]">
+        <div className="min-w-0 flex-1">
+          <p className="eyebrow truncate">{t("nextOn", { when })}</p>
+          <h1 className="mt-1 truncate text-heading font-semibold tabular-nums">
+            {typeLabel(tl, next.type)} · {headline}
+          </h1>
+        </div>
+        {steps.length > 0 && <WorkoutGraph steps={steps} type={next.type} size="sm" className="w-20 shrink-0" />}
+        <ChevronRight size={16} className="shrink-0 text-muted-foreground/60" />
+      </Link>
+    );
+  }
+
   return (
     <Link href={`/plan/${next.id}`} className="surface-hero block p-5 transition-transform active:scale-[0.99]">
       <div className="flex items-center justify-between gap-3">
-        <p className="eyebrow truncate">
-          {[relativeDayLabel(next.date, today, locale), sessionPlacement(tl, next, sessionsThatDay), typeLabel(tl, next.type)].filter(Boolean).join(" · ")}
-        </p>
+        <p className="eyebrow truncate">{when}</p>
         <div className="flex shrink-0 items-center gap-2">
           {heat && heat.pct > 0 && (
             <span className="inline-flex items-center gap-1 rounded-full bg-hero-foreground/10 px-2 py-0.5 text-caption font-medium tabular-nums" title={t("heatAdjusted")}>
               <ThermometerSun size={14} className="text-amber-600 dark:text-amber-300" /> {heat.temp_c}°
             </span>
           )}
-          <ChevronRight size={18} className="text-hero-muted" />
+          <TypePill type={next.type} />
         </div>
       </div>
-      <h1 className={cn("mt-2", HEADLINE)}>{headline}</h1>
+      <h1 className={cn("mt-3", HEADLINE)}>{headline}</h1>
       {steps.length > 0 && <WorkoutGraph steps={steps} type={next.type} size="sm" onDark className="mt-4" />}
-      {meta && <p className="mt-3 text-caption text-hero-muted tabular-nums">{meta}</p>}
+      <div className="mt-4 flex items-center gap-4 text-caption text-hero-muted tabular-nums">
+        {meters > 0 && (
+          <span className="inline-flex items-center gap-1.5"><Route size={14} /> ≈ {kmText(meters, locale)}</span>
+        )}
+        {seconds > 0 && (
+          <span className="inline-flex items-center gap-1.5"><Clock size={14} /> {Math.round(seconds / 60)} min</span>
+        )}
+        <span className="ml-auto inline-flex items-center gap-0.5 font-semibold text-primary">
+          {t("details")} <ChevronRight size={14} />
+        </span>
+      </div>
     </Link>
   );
 }
@@ -150,14 +182,14 @@ function SameDaySessions({ sessions, sessionsThatDay }: { sessions: Props["sameD
 }
 
 /** Home: the next session featured (hero card), the others on the same day and the week. */
-export function TodayCard({ next, sameDay, sessionsThatDay, today, heat, week, race }: Props) {
+export function TodayCard({ next, sameDay, sessionsThatDay, today, heat, week, race, compact = false }: Props) {
   const t = useTranslations("home.today");
   const locale = useLocale() as Locale;
   const planned = week.flatMap((day) => day.workouts).reduce((sum, workout) => sum + (workout.status === "skipped" ? 0 : plannedMeters(workout)), 0);
   const done = week.flatMap((day) => day.activities).filter((activity) => activity.sport === "running").reduce((sum, activity) => sum + activity.distance_m, 0);
   return (
     <div className="space-y-3">
-      {race ? <RaceCard race={race} next={next} today={today} /> : <NextWorkout next={next} today={today} heat={heat} sessionsThatDay={sessionsThatDay} />}
+      {race ? <RaceCard race={race} next={next} today={today} /> : <NextWorkout next={next} today={today} heat={heat} sessionsThatDay={sessionsThatDay} compact={compact} />}
       {!race && <SameDaySessions sessions={sameDay} sessionsThatDay={sessionsThatDay} />}
 
       <Link href="/plan" className="surface block px-4 py-3 transition-transform active:scale-[0.99]">
@@ -169,7 +201,12 @@ export function TodayCard({ next, sameDay, sessionsThatDay, today, heat, week, r
             <span className="ml-1 font-sans text-caption font-medium tracking-normal text-muted-foreground">km</span>
           </span>
         </div>
-        <div className="mt-2 grid grid-cols-7 justify-items-center gap-1">
+        {planned > 0 && (
+          <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-muted" role="presentation">
+            <div className="h-full rounded-full bg-primary transition-[width] duration-500" style={{ width: `${Math.min(100, Math.round((done / planned) * 100))}%` }} />
+          </div>
+        )}
+        <div className="mt-3 grid grid-cols-7 justify-items-center gap-1">
           {week.map((day, index) => (
             <div key={day.date} className="flex flex-col items-center gap-1">
               <span className={cn("text-micro", day.date === today ? "font-semibold text-primary" : "text-muted-foreground")}>{t(`weekdays.${WEEKDAY_KEYS[index]}`)}</span>
