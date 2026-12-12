@@ -2,13 +2,13 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { createPortal } from "react-dom";
+import { createPortal, flushSync } from "react-dom";
 import { useLocale, useTranslations } from "next-intl";
 import { intlLocale, type Locale } from "@/i18n/config";
 import { useSearchParams } from "next/navigation";
 import { ChevronRight, CircleAlert, LoaderCircle, Maximize2, Minimize2, RotateCw, Send, Sparkles, SquarePen } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { TextField } from "@/components/ui/text-field";
+import { placeCaretAtEnd, TextField } from "@/components/ui/text-field";
 import { MarkdownMessage } from "@/components/markdown-message";
 import { ProposalCard } from "@/components/plan-proposal-card";
 import { cn } from "@/lib/utils";
@@ -136,6 +136,7 @@ export function CoachChat({ messages, proposals, ai, analyzingActivities = 0 }: 
   const [resetting, setResetting] = useState(false);
   const [resetError, setResetError] = useState<string | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
+  const fieldRef = useRef<HTMLDivElement>(null);
   const viewport = useVisibleViewport();
   // Analysis of new runs in progress: the reply appears in the chat on its own.
   useRefreshWhile(analyzingActivities > 0);
@@ -294,6 +295,25 @@ export function CoachChat({ messages, proposals, ai, analyzingActivities = 0 }: 
     submit();
   }
 
+  // Phone: the chat in the home is small, so writing (or reading) opens it
+  // full screen. The expansion is synchronous and the field gets the focus
+  // inside the same tap: that way iOS opens the keyboard right away.
+  function expandAndWrite() {
+    flushSync(() => setIsExpanded(true));
+    const field = fieldRef.current;
+    if (!field || pending) return;
+    field.focus();
+    placeCaretAtEnd(field);
+  }
+
+  /** Tapping the messages (not a link or button) opens the chat full screen to read. */
+  function expandToRead(event: React.MouseEvent<HTMLDivElement>) {
+    if (isExpanded || window.matchMedia("(min-width: 64rem)").matches) return;
+    if ((event.target as HTMLElement).closest("a, button, input, select, textarea, summary, label, [role=button], [contenteditable]")) return;
+    if (window.getSelection()?.toString()) return;
+    setIsExpanded(true);
+  }
+
   const chat = (
     <section
       className={cn(
@@ -348,7 +368,7 @@ export function CoachChat({ messages, proposals, ai, analyzingActivities = 0 }: 
           {t("analyzingActivities", { count: analyzingActivities })}
         </div>
       )}
-      <div ref={listRef} className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-4 py-5">
+      <div ref={listRef} onClick={expandToRead} className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-4 py-5">
         {!showEarlier && session.earlier > 0 && (
           <button type="button" onClick={() => setShowEarlier(true)} className="mx-auto block rounded-full bg-muted px-3 py-1.5 text-xs font-medium text-muted-foreground">
             {t("showEarlier")}
@@ -405,7 +425,13 @@ export function CoachChat({ messages, proposals, ai, analyzingActivities = 0 }: 
         // Full screen: above the home indicator, or attached to the keyboard when open.
         style={isExpanded ? { paddingBottom: viewport?.keyboard ? "0.5rem" : "max(env(safe-area-inset-bottom, 0px), 0.75rem)" } : undefined}
       >
-        {!keyConfigured ? <Link href="/settings?tab=coach" className="pressable block rounded-xl bg-primary/10 px-4 py-3 text-center text-sm font-medium text-primary">{t("addKey")}</Link> : <div className="flex items-end gap-2"><TextField aria-label={t("writeLabel")} value={message} onValueChange={setMessage} onKeyDown={sendOnEnter} rows={1} disabled={pending} placeholder={t("writePlaceholder")} className="max-h-32" /><Button type="button" size="icon" disabled={pending || !message.trim()} aria-label={t("send")} onClick={submit}><Send size={17} /></Button></div>}
+        {!keyConfigured ? <Link href="/settings?tab=coach" className="pressable block rounded-xl bg-primary/10 px-4 py-3 text-center text-sm font-medium text-primary">{t("addKey")}</Link> : <div className="flex items-end gap-2">
+          <div className="relative min-w-0 flex-1">
+            <TextField ref={fieldRef} aria-label={t("writeLabel")} value={message} onValueChange={setMessage} onKeyDown={sendOnEnter} rows={1} disabled={pending} placeholder={t("writePlaceholder")} className="max-h-32" />
+            {/* Phone, chat in the home: the tap on the field opens it full screen first. */}
+            {!isExpanded && <button type="button" onClick={expandAndWrite} className="absolute inset-0 cursor-text lg:hidden" aria-label={t("writeLabel")} />}
+          </div>
+          <Button type="button" size="icon" disabled={pending || !message.trim()} aria-label={t("send")} onClick={submit}><Send size={17} /></Button></div>}
         {/* A message's error sits under the message, with "Riprova". */}
         {error && !failedId && <p role="alert" className="mt-2 text-xs text-destructive">{error}</p>}
       </div>

@@ -6,7 +6,7 @@ import { cn } from "@/lib/utils";
 import { WorkoutGraph } from "@/components/workout-graph";
 import { DayStateIcon } from "@/components/day-state-icon";
 import { planRecovery } from "@/app/plan/actions";
-import { TYPE_COLORS, typeLabel } from "@/lib/activity-meta";
+import { TYPE_COLORS, TYPE_DOTS, typeLabel } from "@/lib/activity-meta";
 import { workoutHeadline } from "@/lib/workout-guide";
 import { workoutStepsOrLegacy } from "@/lib/workout-steps";
 import { estimateWorkout } from "@/lib/workout-estimate";
@@ -24,7 +24,32 @@ const WEEKDAY_KEYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"] as const;
 // Hero card title: it is the visual H1 of the home.
 const HEADLINE = "font-display text-display font-bold tracking-tight text-balance tabular-nums";
 
-type WeekDay = DayView<PlannedWorkout, { started_at: string; sport: string; distance_m: number }>;
+type WeekDay = DayView<PlannedWorkout, { id: string; started_at: string; sport: string; distance_m: number }>;
+
+/** A day of the strip opens its session (or run); several, or none, the day view. */
+function weekDayHref(day: WeekDay): string {
+  const workouts = day.workouts.filter((workout) => workout.status !== "skipped");
+  if (workouts.length === 1) return `/plan/${workouts[0].id}`;
+  if (!workouts.length && day.activities.length === 1) return `/activities/${day.activities[0].id}`;
+  return `/plan/day/${day.date}`;
+}
+
+/** Under the day: the planned session (type dot and km), or the km run on a free day. */
+function WeekDayLabel({ day }: { day: WeekDay }) {
+  const locale = useLocale() as Locale;
+  const workout = day.workouts.find((candidate) => candidate.status !== "skipped");
+  if (workout) {
+    const meters = day.workouts.reduce((sum, candidate) => sum + (candidate.status === "skipped" ? 0 : plannedMeters(candidate)), 0);
+    return (
+      <span className="flex h-3.5 items-center gap-1 text-micro font-medium tabular-nums text-muted-foreground">
+        <span className={cn("h-1.5 w-1.5 shrink-0 rounded-full", TYPE_DOTS[workout.type])} />
+        {meters > 0 && kmNumber(meters, locale)}
+      </span>
+    );
+  }
+  const run = day.activities.filter((activity) => activity.sport === "running").reduce((sum, activity) => sum + activity.distance_m, 0);
+  return <span className="h-3.5 text-micro tabular-nums text-muted-foreground">{run > 0 ? kmNumber(run, locale) : ""}</span>;
+}
 
 interface Props {
   next: PlannedWorkout | null;
@@ -192,29 +217,36 @@ export function TodayCard({ next, sameDay, sessionsThatDay, today, heat, week, r
       {race ? <RaceCard race={race} next={next} today={today} /> : <NextWorkout next={next} today={today} heat={heat} sessionsThatDay={sessionsThatDay} compact={compact} />}
       {!race && <SameDaySessions sessions={sameDay} sessionsThatDay={sessionsThatDay} />}
 
-      <Link href="/plan" className="surface block px-4 py-3 transition-transform active:scale-[0.99]">
-        <div className="flex items-baseline justify-between gap-3">
-          <span className="eyebrow">{t("thisWeek")}</span>
+      <section className="surface px-4 pb-2 pt-3">
+        <Link href="/plan" className="flex items-baseline justify-between gap-3 transition-opacity active:opacity-60">
+          <span className="eyebrow inline-flex items-center gap-0.5">{t("thisWeek")} <ChevronRight size={12} strokeWidth={2.6} /></span>
           <span className="font-display text-heading font-bold tracking-tight tabular-nums">
             {kmNumber(done, locale)}
             {planned > 0 && <span className="text-muted-foreground"> / {kmNumber(planned, locale)}</span>}
             <span className="ml-1 font-sans text-caption font-medium tracking-normal text-muted-foreground">km</span>
           </span>
-        </div>
+        </Link>
         {planned > 0 && (
           <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-muted" role="presentation">
             <div className="h-full rounded-full bg-primary transition-[width] duration-500" style={{ width: `${Math.min(100, Math.round((done / planned) * 100))}%` }} />
           </div>
         )}
-        <div className="mt-3 grid grid-cols-7 justify-items-center gap-1">
+        <ol className="mt-1.5 grid grid-cols-7">
           {week.map((day, index) => (
-            <div key={day.date} className="flex flex-col items-center gap-1">
-              <span className={cn("text-micro", day.date === today ? "font-semibold text-primary" : "text-muted-foreground")}>{t(`weekdays.${WEEKDAY_KEYS[index]}`)}</span>
-              <DayStateIcon state={day.state} size="sm" />
-            </div>
+            <li key={day.date}>
+              <Link
+                href={weekDayHref(day)}
+                aria-current={day.date === today ? "date" : undefined}
+                className={cn("flex flex-col items-center gap-1 rounded-xl py-1.5 transition-transform active:scale-90", day.date === today && "bg-primary/8")}
+              >
+                <span className={cn("text-micro", day.date === today ? "font-semibold text-primary" : "text-muted-foreground")}>{t(`weekdays.${WEEKDAY_KEYS[index]}`)}</span>
+                <DayStateIcon state={day.state} size="sm" />
+                <WeekDayLabel day={day} />
+              </Link>
+            </li>
           ))}
-        </div>
-      </Link>
+        </ol>
+      </section>
     </div>
   );
 }
