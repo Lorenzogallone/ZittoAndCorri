@@ -248,7 +248,11 @@ test("the activity detail is essential: one Andamento chart, km in a table and a
   const map = readFileSync(new URL("../components/activity-map-client.tsx", import.meta.url), "utf8");
   assert.match(route, /dynamic\(\(\) => import\("@\/components\/activity-map-client"\)/);
   assert.match(route, /IntersectionObserver/);
-  assert.match(route, /near && drawn && !failed && \(?\s*<ActivityMapClient/);
+  // The map loads first (once the page has landed) and the route draws itself on it;
+  // the preview draws it instead when the map is late or fails.
+  assert.match(route, /near && settled && !failed && \(?\s*<ActivityMapClient/);
+  assert.match(route, /introMs=\{mode === "preview" \? 0 : DRAW_TIME \* 1000\}/);
+  assert.match(route, /failed \? "preview" : drawing/);
   assert.match(map, /maxTileCacheSize: \d+/);
   assert.match(map, /webglcontextlost/);
   assert.match(map, /cooperativeGestures: embedded/);

@@ -15,29 +15,45 @@ import { cn } from "@/lib/utils";
 // and with limited memory: on standalone iOS a heavy map makes the PWA
 // reload. Below it sits a static preview (the route on a plain background,
 // same Web Mercator projection) that shows immediately and stays if WebGL
-// fails to start. No raster tiles: we found no free keyless source with a dark variant
+// fails to start. The map comes first, then the route draws itself on it. No raster tiles: we found no free keyless source with a dark variant
 // at @2x, and CARTO's now answer with an «API key required» watermark.
 const ActivityMapClient = dynamic(() => import("@/components/activity-map-client"), { ssr: false });
 
 const W = 340;
 const H = 236;
-/** The route draws itself when the run opens: delay, then time to run the whole track (seconds). */
-const DRAW_DELAY = 0.45;
-const DRAW_TIME = 1.9;
+/** Time the dot takes to run the whole track, on the map or on the preview (seconds). */
+const DRAW_TIME = 3;
+/** The preview's own drawing starts this long after it takes over (seconds). */
+const DRAW_DELAY = 0.2;
+/** The page slides in first: the map starts loading when it has landed (ms). */
+const MAP_AFTER = 320;
+/** How long the drawing waits for the map before the preview draws it instead (ms). */
+const MAP_WAIT = 4000;
 
 /**
- * True once the opening drawing is over (at once with reduced motion). The
- * WebGL map waits for it: starting MapLibre during the drawing makes it stutter,
- * and the map fading in halfway would cover it.
+ * Who draws the route when the run opens. "wait": the map is loading, only the
+ * faint shape shows. "map": the map is there and draws it. "preview": the map
+ * is late, failed, or motion is reduced, so the static preview does (and the
+ * map, if it arrives later, shows the whole route at once).
  */
-function useDrawn() {
-  const [drawn, setDrawn] = useState(false);
+type Drawing = "wait" | "map" | "preview";
+
+function useDrawing() {
+  const [drawing, setDrawing] = useState<Drawing>("wait");
+  const [settled, setSettled] = useState(false);
   useEffect(() => {
     const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const timer = setTimeout(() => setDrawn(true), still ? 0 : (DRAW_DELAY + DRAW_TIME) * 1000 + 250);
-    return () => clearTimeout(timer);
+    const settle = setTimeout(() => setSettled(true), still ? 0 : MAP_AFTER);
+    const giveUp = setTimeout(() => setDrawing((now) => (now === "wait" ? "preview" : now)), still ? 0 : MAP_WAIT);
+    return () => {
+      clearTimeout(settle);
+      clearTimeout(giveUp);
+    };
   }, []);
-  return drawn;
+  // Stable: the map is rebuilt when its callbacks change, and this card
+  // re-renders on every move of the chart cursor.
+  const onMapReady = useCallback(() => setDrawing((now) => (now === "wait" ? "map" : now)), []);
+  return { drawing, settled, onMapReady };
 }
 
 /** Mounts the WebGL map when the box is near the screen. */
@@ -58,15 +74,18 @@ function useNearViewport<T extends Element>() {
 
 /**
  * Route coloured by segment (intervals) or by speed on an interactive map, with a static preview below.
- * On opening, the preview draws the route from start to finish in its colours,
- * a dot leading the line; the map takes over when the drawing is done.
+ * On opening the map loads first, then the route draws itself on it from start
+ * to finish in its colours, a dot leading the line. If the map is late or fails,
+ * the preview draws the route the same way.
  */
 export function RoutePreview({ gps, className }: { gps: GpsPoint[]; className?: string }) {
   const t = useTranslations("activities.map");
   const tl = useTranslations("labels");
   const [ref, near] = useNearViewport<HTMLDivElement>();
   const [failed, setFailed] = useState(false);
-  const drawn = useDrawn();
+  const { drawing, settled, onMapReady } = useDrawing();
+  // A map that gives up leaves the drawing to the preview, whenever it happens.
+  const mode: Drawing = failed ? "preview" : drawing;
   const maskId = useId();
   const onFail = useCallback(() => setFailed(true), []);
   const { segments: spans, selected } = useSegmentSelection();
@@ -139,7 +158,16 @@ export function RoutePreview({ gps, className }: { gps: GpsPoint[]; className?: 
               underneath: a CSS animation, so the chart cursor re-rendering this
               card does not restart it. */}
           <mask id={maskId} maskUnits="userSpaceOnUse" x={0} y={0} width={W} height={H}>
-            <path d={outline} pathLength={1} fill="none" stroke="white" strokeWidth={16} strokeLinecap="round" strokeLinejoin="round" className="trace-draw" />
+            <path
+              d={outline}
+              pathLength={1}
+              fill="none"
+              stroke="white"
+              strokeWidth={16}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              className={mode === "preview" ? "trace-draw" : "trace-wait"}
+            />
           </mask>
         </defs>
         {/* The whole route, faint, from the first frame: the shape of the run before its colours. */}
@@ -167,18 +195,24 @@ export function RoutePreview({ gps, className }: { gps: GpsPoint[]; className?: 
         ))}
         </g>
         <circle cx={startX} cy={startY} r={5} fill="#10b981" stroke="var(--card)" strokeWidth={2} />
-        <circle cx={endX} cy={endY} r={5} fill="var(--foreground)" stroke="var(--card)" strokeWidth={2} className="trace-end" />
-        {/* The dot that leads the line, gone once it reaches the end. */}
-        <circle r={5.5} fill="var(--foreground)" stroke="var(--card)" strokeWidth={2.5} className="trace-head" style={{ offsetPath: `path("${outline}")` }} />
+        {mode === "preview" && (
+          <>
+            <circle cx={endX} cy={endY} r={5} fill="var(--foreground)" stroke="var(--card)" strokeWidth={2} className="trace-end" />
+            {/* The dot that leads the line, gone once it reaches the end. */}
+            <circle r={5.5} fill="var(--foreground)" stroke="var(--card)" strokeWidth={2.5} className="trace-head" style={{ offsetPath: `path("${outline}")` }} />
+          </>
+        )}
         {cursorIndex != null && (
           <circle cx={points[cursorIndex][0]} cy={points[cursorIndex][1]} r={6} fill="var(--viz-2)" stroke="var(--card)" strokeWidth={2.5} />
         )}
       </svg>
-      {near && drawn && !failed && (
+      {near && settled && !failed && (
         <ActivityMapClient
           gpsSeries={gps}
           embedded
           onFail={onFail}
+          onReady={onMapReady}
+          introMs={mode === "preview" ? 0 : DRAW_TIME * 1000}
           parts={parts}
           selected={selected}
           cursor={cursorIndex == null ? null : [gps[cursorIndex].lon, gps[cursorIndex].lat]}

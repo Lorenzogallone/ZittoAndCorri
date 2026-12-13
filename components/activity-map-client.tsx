@@ -7,6 +7,7 @@ import "maplibre-gl/dist/maplibre-gl.css";
 import type { GpsPoint } from "@/lib/types";
 import { Info, Loader2 } from "lucide-react";
 import { PACE_SCALE, paceGradientStops } from "@/lib/metrics/pace-colors";
+import { alongFractions, cubicBezier, partsRamp, pointAlong, revealUpTo } from "@/lib/route-reveal";
 
 interface ActivityMapClientProps {
   gpsSeries: GpsPoint[];
@@ -23,7 +24,25 @@ interface ActivityMapClientProps {
   selected?: number | null;
   /** Point under the cursor of the Trend chart: [lon, lat]. */
   cursor?: [number, number] | null;
+  /**
+   * Time (ms) the route takes to draw itself, a dot leading the line, once the
+   * map is on screen. 0 (default) shows the whole route at once.
+   */
+  introMs?: number;
+  /** The map is loaded and about to show. */
+  onReady?: () => void;
 }
+
+/** The map fades in over the preview (300 ms): the drawing starts when it is fully there. */
+const INTRO_START_MS = 520;
+/**
+ * The line's gradient is a texture of 256 steps: half a step ahead, so the tip
+ * of the line sits under the dot instead of trailing it.
+ */
+const INTRO_LEAD = 1 / 512;
+/** Same curve as the static drawing (.trace-draw). */
+const introEase = cubicBezier(0.45, 0.05, 0.25, 1);
+const PARTS_OPACITY = ["match", ["get", "emphasis"], 0, 0.35, 1] as unknown as maplibregl.ExpressionSpecification;
 
 /** Segment to colour on the route (seconds from the start, real clock of the GPS points). */
 export interface RoutePart {
@@ -64,7 +83,7 @@ function MapCredits() {
   );
 }
 
-export default function ActivityMapClient({ gpsSeries, embedded = false, onFail, parts = null, selected = null, cursor = null }: ActivityMapClientProps) {
+export default function ActivityMapClient({ gpsSeries, embedded = false, onFail, parts = null, selected = null, cursor = null, introMs = 0, onReady }: ActivityMapClientProps) {
   const t = useTranslations("activities.map");
   const touchHelp = t("touchHelp");
   const windowsHelp = t("windowsHelp");
@@ -76,6 +95,15 @@ export default function ActivityMapClient({ gpsSeries, embedded = false, onFail,
   const cursorRef = useRef<maplibregl.Marker | null>(null);
   const [mapLoaded, setMapLoaded] = useState(false);
   const [colored, setColored] = useState(false);
+  // False while the route is drawing itself: the segment layers wait for the end.
+  const [revealed, setRevealed] = useState(false);
+  const endIntroRef = useRef<(() => void) | null>(null);
+  // Read when the map loads, never a reason to build it again: this card
+  // re-renders on every move of the chart cursor.
+  const latest = useRef({ introMs, onReady, parts });
+  useEffect(() => {
+    latest.current = { introMs, onReady, parts };
+  });
 
   useEffect(() => {
     if (!mapContainerRef.current || gpsSeries.length < 2) return;
@@ -92,27 +120,44 @@ export default function ActivityMapClient({ gpsSeries, embedded = false, onFail,
     // OpenFreeMap: free, no key, commercial use allowed (CARTO now wants a key).
     const styleUrl = `https://tiles.openfreemap.org/styles/${isDarkTheme ? "dark" : "positron"}`;
 
+    const coordinates = gpsSeries.map((p) => [p.lon, p.lat] as [number, number]);
+    const routeBounds = new maplibregl.LngLatBounds();
+    coordinates.forEach((coord) => routeBounds.extend(coord));
+    let introTimer: ReturnType<typeof setTimeout> | undefined;
+    let introFrame = 0;
+
     // Initialize MapLibre Map
     // Contained memory: on iOS in a PWA a heavy WebGL map makes the page reload.
-    const map = new maplibregl.Map({
-      container: mapContainerRef.current,
-      style: styleUrl,
-      attributionControl: false,
-      pixelRatio: Math.min(2, window.devicePixelRatio || 1),
-      maxTileCacheSize: 40,
-      fadeDuration: 0,
-      refreshExpiredTiles: false,
-      cooperativeGestures: embedded,
-      locale: {
-        "CooperativeGesturesHandler.MobileHelpText": touchHelp,
-        "CooperativeGesturesHandler.WindowsHelpText": windowsHelp,
-        "CooperativeGesturesHandler.MacHelpText": macHelp,
-        "NavigationControl.ZoomIn": zoomIn,
-        "NavigationControl.ZoomOut": zoomOut,
-      },
-      dragRotate: false,
-      pitchWithRotate: false,
-    });
+    // Without WebGL the constructor throws: the static preview stays and draws the route itself.
+    let map: maplibregl.Map;
+    try {
+      map = new maplibregl.Map({
+        container: mapContainerRef.current,
+        style: styleUrl,
+        // Already on the route: the first tiles to load are the ones to show.
+        bounds: routeBounds,
+        fitBoundsOptions: { padding: 40 },
+        attributionControl: false,
+        pixelRatio: Math.min(2, window.devicePixelRatio || 1),
+        maxTileCacheSize: 40,
+        fadeDuration: 0,
+        refreshExpiredTiles: false,
+        cooperativeGestures: embedded,
+        locale: {
+          "CooperativeGesturesHandler.MobileHelpText": touchHelp,
+          "CooperativeGesturesHandler.WindowsHelpText": windowsHelp,
+          "CooperativeGesturesHandler.MacHelpText": macHelp,
+          "NavigationControl.ZoomIn": zoomIn,
+          "NavigationControl.ZoomOut": zoomOut,
+        },
+        dragRotate: false,
+        pitchWithRotate: false,
+      });
+    } catch (error) {
+      console.warn("mappa:", error instanceof Error ? error.message.slice(0, 120) : error);
+      onFail?.();
+      return;
+    }
 
     mapRef.current = map;
     map.on("error", (event) => console.error("mappa:", event.error?.message));
@@ -127,15 +172,13 @@ export default function ActivityMapClient({ gpsSeries, embedded = false, onFail,
 
     map.on("load", () => {
       setMapLoaded(true);
-
-      const coordinates = gpsSeries.map((p) => [p.lon, p.lat]);
-
-      // Calculate the boundaries of the route
-      const bounds = new maplibregl.LngLatBounds();
-      coordinates.forEach((coord) => bounds.extend(coord as [number, number]));
+      const { introMs: drawMs, onReady: ready, parts: partList } = latest.current;
+      const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      const intro = drawMs > 0 && !still;
+      ready?.();
 
       // Fit bounds to display the full track with a nice padding
-      map.fitBounds(bounds, {
+      map.fitBounds(routeBounds, {
         padding: { top: 40, bottom: 40, left: 40, right: 40 },
         animate: false,
       });
@@ -143,6 +186,7 @@ export default function ActivityMapClient({ gpsSeries, embedded = false, onFail,
       // Route coloured by speed (yellow = slow, red = fast) when
       // the track has enough timing data, otherwise a single colour.
       const stops = paceGradientStops(gpsSeries);
+      const paceRamp = stops ? (["interpolate", ["linear"], ["line-progress"], ...stops.flat()] as maplibregl.ExpressionSpecification) : undefined;
       map.addSource("route", {
         type: "geojson",
         lineMetrics: true,
@@ -168,7 +212,7 @@ export default function ActivityMapClient({ gpsSeries, embedded = false, onFail,
           ? {
               "line-width": 5,
               "line-opacity": 0.95,
-              "line-gradient": ["interpolate", ["linear"], ["line-progress"], ...stops.flat()] as maplibregl.ExpressionSpecification,
+              "line-gradient": paceRamp,
             }
           : {
               "line-color": PACE_SCALE.mid,
@@ -186,7 +230,7 @@ export default function ActivityMapClient({ gpsSeries, embedded = false, onFail,
         source: "parts",
         filter: ["==", ["get", "emphasis"], 2],
         layout: { "line-join": "round", "line-cap": "round" },
-        paint: { "line-color": "black", "line-opacity": 0.5, "line-width": 11 },
+        paint: { "line-color": "black", "line-opacity": intro ? 0 : 0.5, "line-width": 11 },
       });
       map.addLayer({
         id: "parts-line",
@@ -195,30 +239,97 @@ export default function ActivityMapClient({ gpsSeries, embedded = false, onFail,
         layout: { "line-join": "round", "line-cap": "round", "line-sort-key": ["get", "emphasis"] },
         paint: {
           "line-color": ["get", "color"],
-          "line-opacity": ["match", ["get", "emphasis"], 0, 0.35, 1],
+          "line-opacity": intro ? 0 : PARTS_OPACITY,
           "line-width": ["match", ["get", "emphasis"], 2, 7, 5],
         },
       });
 
       // Create Custom Start Marker (Green circle)
-      const startPoint = coordinates[0];
       const startEl = document.createElement("div");
       startEl.className = "w-4.5 h-4.5 rounded-full border-2 border-white bg-emerald-500 shadow-lg";
-      new maplibregl.Marker({ element: startEl })
-        .setLngLat(startPoint as [number, number])
-        .addTo(map);
+      new maplibregl.Marker({ element: startEl }).setLngLat(coordinates[0]).addTo(map);
 
       // Create Custom End Marker (Red/Rose circle)
-      const endPoint = coordinates[coordinates.length - 1];
       const endEl = document.createElement("div");
-      endEl.className = "w-4.5 h-4.5 rounded-full border-2 border-white bg-rose-500 shadow-lg flex items-center justify-center";
-      new maplibregl.Marker({ element: endEl })
-        .setLngLat(endPoint as [number, number])
-        .addTo(map);
+      const endDot = document.createElement("div");
+      endDot.className = "w-4.5 h-4.5 rounded-full border-2 border-white bg-rose-500 shadow-lg";
+      endEl.append(endDot);
+      const endMarker = new maplibregl.Marker({ element: endEl }).setLngLat(coordinates[coordinates.length - 1]);
+
+      if (!intro) {
+        endMarker.addTo(map);
+        setRevealed(true);
+        return;
+      }
+
+      setRevealed(false);
+      // The route draws itself on the loaded map, a dot leading the line: the
+      // colours are uncovered up to the dot, in the gradient of one layer
+      // (the segments, when there are any, take over at the end).
+      const along = alongFractions(gpsSeries);
+      const colors = (partList?.length ? partsRamp(gpsSeries, along, partList) : null) ?? paceRamp ?? PACE_SCALE.mid;
+      const uncover = (share: number) =>
+        map.setPaintProperty("route-line", "line-gradient", revealUpTo(colors, share) as maplibregl.ExpressionSpecification, { validate: false });
+      uncover(0);
+
+      const headEl = document.createElement("div");
+      headEl.className = "h-4 w-4 rounded-full border-[2.5px] border-white bg-foreground shadow-md";
+      const head = new maplibregl.Marker({ element: headEl, subpixelPositioning: true }).setLngLat(coordinates[0]);
+
+      // The dot moves when the map paints, not when the clock ticks: line and
+      // dot reach the screen in the same frame.
+      let share = 0;
+      const follow = () => head.setLngLat(pointAlong(gpsSeries, along, share));
+
+      let over = false;
+      const finish = (pop: boolean) => {
+        if (over) return;
+        over = true;
+        clearTimeout(introTimer);
+        cancelAnimationFrame(introFrame);
+        endIntroRef.current = null;
+        map.off("render", follow);
+        head.remove();
+        map.setPaintProperty("route-line", "line-gradient", paceRamp, { validate: false });
+        map.setPaintProperty("parts-casing", "line-opacity", 0.5);
+        map.setPaintProperty("parts-line", "line-opacity", PARTS_OPACITY);
+        endMarker.addTo(map);
+        if (pop) {
+          endDot.animate(
+            [
+              { opacity: 0, transform: "scale(0.4)" },
+              { opacity: 1, transform: "scale(1.25)", offset: 0.6 },
+              { opacity: 1, transform: "scale(1)" },
+            ],
+            { duration: 400, easing: "cubic-bezier(0.3, 0.7, 0.3, 1)" },
+          );
+        }
+        setRevealed(true);
+      };
+      endIntroRef.current = () => finish(false);
+
+      introTimer = setTimeout(() => {
+        head.addTo(map);
+        map.on("render", follow);
+        const began = performance.now();
+        const frame = (now: number) => {
+          const time = Math.min(1, (now - began) / drawMs);
+          if (time >= 1) return finish(true);
+          share = introEase(time);
+          uncover(share + INTRO_LEAD);
+          // The dot fades as the end point lands.
+          headEl.style.opacity = time > 0.92 ? String((1 - time) / 0.08) : "1";
+          introFrame = requestAnimationFrame(frame);
+        };
+        introFrame = requestAnimationFrame(frame);
+      }, INTRO_START_MS);
     });
 
     // Cleanup map instance on component unmount
     return () => {
+      clearTimeout(introTimer);
+      cancelAnimationFrame(introFrame);
+      endIntroRef.current = null;
       canvas.removeEventListener("webglcontextlost", onContextLost);
       if (mapRef.current) {
         mapRef.current.remove();
@@ -235,7 +346,8 @@ export default function ActivityMapClient({ gpsSeries, embedded = false, onFail,
     if (!source) return;
     const list = parts ?? [];
     // With segments the pace gradient is not visible: two colour scales together confuse.
-    if (map.getLayer("route-line")) map.setLayoutProperty("route-line", "visibility", list.length ? "none" : "visible");
+    // While the route is drawing itself that layer is the one on screen: it stays.
+    if (revealed && map.getLayer("route-line")) map.setLayoutProperty("route-line", "visibility", list.length ? "none" : "visible");
     const features = list.flatMap((part, i) => {
       // Up to the first point of the next segment: no gaps between segments.
       const end = list[i + 1]?.start ?? part.end;
@@ -245,7 +357,12 @@ export default function ActivityMapClient({ gpsSeries, embedded = false, onFail,
       return [{ type: "Feature" as const, properties: { emphasis, color: part.color }, geometry: { type: "LineString" as const, coordinates } }];
     });
     source.setData({ type: "FeatureCollection", features });
-  }, [parts, selected, mapLoaded, gpsSeries]);
+  }, [parts, selected, mapLoaded, revealed, gpsSeries]);
+
+  // A segment chosen while the route is still drawing: show it all at once.
+  useEffect(() => {
+    if (selected != null) endIntroRef.current?.();
+  }, [selected]);
 
   // Dot following the Trend chart's cursor: one marker, moved, never recreated.
   const cursorLon = cursor?.[0];
