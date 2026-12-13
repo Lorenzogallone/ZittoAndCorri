@@ -115,11 +115,11 @@ await scroll("main", 260, 1200);
 await page.waitForTimeout(500);
 
 // 2. Coach chat: open it full screen and read back through the conversation.
-await page.getByLabel("Expand the chat to full screen").first().click();
+await page.getByLabel("Open the chat with the coach").first().click();
 await page.waitForTimeout(700);
 await scroll("div.overflow-y-auto.overscroll-contain", "start", 2400);
 await page.waitForTimeout(300);
-await page.getByLabel(/collapse/i).first().click();
+await page.getByLabel("Close the chat").first().click();
 await page.waitForTimeout(400);
 
 // 3. 14-day plan.

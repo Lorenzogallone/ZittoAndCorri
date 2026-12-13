@@ -130,7 +130,7 @@ export function OpenRouterModelPicker({
               <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain pb-[env(safe-area-inset-bottom,0px)]">
                 {browsing && suggested.length > 0 && (
                   <section>
-                    <h3 className="sticky top-0 z-10 bg-background/95 px-4 py-1.5 text-micro font-semibold uppercase tracking-wide text-primary backdrop-blur">{t("suggested")}</h3>
+                    <h3 className="sticky top-0 z-10 bg-background/95 px-4 py-1.5 text-caption font-semibold text-primary backdrop-blur">{t("suggested")}</h3>
                     {suggested.map((model) => (
                       <ModelRow key={`s-${model.id}`} model={model} withProvider selected={model.id === value} onPick={() => pick(model.id)} />
                     ))}
@@ -138,7 +138,7 @@ export function OpenRouterModelPicker({
                 )}
                 {groups.map((group) => (
                   <section key={group.provider}>
-                    <h3 className="sticky top-0 z-10 bg-background/95 px-4 py-1.5 text-micro font-semibold uppercase tracking-wide text-muted-foreground backdrop-blur">
+                    <h3 className="sticky top-0 z-10 bg-background/95 px-4 py-1.5 text-caption font-semibold text-muted-foreground backdrop-blur">
                       {group.provider} <span className="font-normal">· {group.models.length}</span>
                     </h3>
                     {group.models.map((model) => (

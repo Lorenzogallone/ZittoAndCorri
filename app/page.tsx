@@ -12,7 +12,10 @@ import { TodayCard } from "@/components/home/today-card";
 import { GettingStarted } from "@/components/home/getting-started";
 import { GoalCard, UpcomingCard } from "@/components/home/desktop-cards";
 import { SyncHealthBanner } from "@/components/home/sync-health-banner";
-import { RecentRunCard, type RecentRun } from "@/components/home/recent-run-card";
+import { RunDoneCard } from "@/components/home/run-done-card";
+import { DismissibleRun } from "@/components/home/seen-run";
+import { loadDoneRun, type DoneRunSource } from "@/lib/plan/done-run";
+import { plannedMeters } from "@/lib/plan/planned-distance";
 import { recentRunSince, SEEN_RUN_COOKIE } from "@/lib/seen-run";
 import { loadSyncIssues } from "@/lib/sync-health-data";
 import { trainingPhases } from "@/lib/plan/phases";
@@ -63,6 +66,7 @@ async function firstRunSteps(supabase: Awaited<ReturnType<typeof createClient>>,
 export default async function Home({ searchParams }: { searchParams: Promise<{ prompt?: string }> }) {
   const { prompt } = await searchParams;
   const t = await getTranslations("home.page");
+  const tRecent = await getTranslations("home.recentRun");
   const locale = (await getLocale()) as Locale;
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
@@ -88,7 +92,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ p
     firstRunSteps(supabase, user.id),
     loadSyncIssues(supabase, user.id),
     // The latest activity of the last 24 hours: featured until it is opened.
-    supabase.from("activities").select("id, started_at, sport, distance_m, duration_s, moving_time_s, avg_pace_s_km").eq("user_id", user.id).is("excluded_at", null).gte("started_at", recentRunSince()).order("started_at", { ascending: false }).limit(1).maybeSingle<RecentRun>(),
+    supabase.from("activities").select("id, started_at, sport, distance_m, duration_s, moving_time_s, avg_pace_s_km").eq("user_id", user.id).is("excluded_at", null).gte("started_at", recentRunSince()).order("started_at", { ascending: false }).limit(1).maybeSingle<DoneRunSource>(),
     cookies(),
   ]);
 
@@ -120,14 +124,20 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ p
 
   // Run just done and not opened yet: it comes first, with its analysis.
   const recent = recentRes.data && cookieStore.get(SEEN_RUN_COOKIE)?.value !== recentRes.data.id ? recentRes.data : null;
-  const [recentEvaluation, recentJob] = recent
+  const recentWorkoutId = recent ? [...weekMatch].find(([, activityId]) => activityId === recent.id)?.[0] : undefined;
+  const recentWorkout = weekPlan.find((workout) => workout.id === recentWorkoutId) ?? null;
+  // Its card: numbers, route, the coach's sentence and the session it covered.
+  const [recentRun, recentJob] = recent
     ? await Promise.all([
-      supabase.from("evaluations").select("summary").eq("activity_id", recent.id).eq("user_id", user.id).order("created_at", { ascending: false }).limit(1).maybeSingle<{ summary: string | null }>(),
+      loadDoneRun(supabase, recent, {
+        planned: recentWorkout ? { type: recentWorkout.type, meters: plannedMeters({ ...recentWorkout, workout_steps: legacySteps(recentWorkout) }) } : null,
+      }),
       supabase.from("ai_jobs").select("id", { count: "exact", head: true }).eq("user_id", user.id).eq("kind", "evaluation").eq("ref_id", recent.id).eq("status", "pending").gte("created_at", staleAiJobCutoff()),
     ])
     : [null, null];
-  const recentWorkoutId = recent ? [...weekMatch].find(([, activityId]) => activityId === recent.id)?.[0] : undefined;
-  const recentWorkout = weekPlan.find((workout) => workout.id === recentWorkoutId) ?? null;
+  const doneRun = recentRun ? { ...recentRun, analyzing: !recentRun.verdict && (recentJob?.count ?? 0) > 0 } : null;
+  // No comment yet and nothing running: the card offers the analysis (#nota opens the note field).
+  const canAnalyze = doneRun != null && !doneRun.verdict && !doneRun.analyzing && aiStatus.chat.active !== null;
   const goal = goalRes.data;
   const phases = goal ? trainingPhases({ race_date: goal.race_date, distance_m: goal.distance_m, start_date: romeDay(goal.created_at), today }) : null;
   const week = buildDays(monday, 7, today, weekPlanRes.data ?? [], weekActivitiesRes.data ?? [], legacySteps);
@@ -143,15 +153,20 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ p
     <AppShell fill wide>
       {/* Desktop: chat on the left at full height, side column on the right
           (greeting, session, week, then the following sessions and the goal),
-          which opens into two columns on large monitors. On phones the
-          column containers generate no box (contents): the order stays
-          greeting, session, first steps, chat. */}
+          which opens into two columns on large monitors. On phones the same
+          column sits above the chat bar: greeting, run just done, session,
+          first steps, week. It takes the height of what it holds and the bar
+          takes the rest, so the two are always one card gap apart; when it
+          does not fit, it scrolls on its own and the bar stays where it is,
+          never over a card. The fade covers only the empty strip under the
+          last card (its margin plus the padding), so it shows only on cards
+          scrolling out. -m-2/p-2: room for the cards' shadows. */}
       <div className="flex h-full min-h-0 flex-col lg:grid lg:grid-cols-[minmax(0,1fr)_22rem] lg:grid-rows-[minmax(0,1fr)] lg:gap-x-6 3xl:grid-cols-[minmax(0,1fr)_45.5rem]">
-        <aside className="contents lg:col-start-2 lg:row-start-1 lg:-m-2 lg:flex lg:min-h-0 lg:flex-col lg:overflow-y-auto lg:p-2 3xl:grid 3xl:grid-cols-2 3xl:content-start 3xl:items-start 3xl:gap-x-6">
+        <aside className="-m-2 flex min-h-0 flex-col overflow-y-auto overscroll-contain p-2 [mask-image:linear-gradient(to_bottom,black_calc(100%-1.25rem),transparent)] lg:col-start-2 lg:row-start-1 lg:[mask-image:none] 3xl:grid 3xl:grid-cols-2 3xl:content-start 3xl:items-start 3xl:gap-x-6">
           {/* No big title: the home H1 is the next session. */}
           <div className="mb-4 flex shrink-0 items-center justify-between gap-3 pt-1 3xl:col-span-2">
             <div className="min-w-0">
-              <p className="eyebrow truncate">{longDate(today, locale)}</p>
+              <p className="eyebrow truncate first-letter:uppercase">{longDate(today, locale)}</p>
               <p className="mt-1 truncate font-display text-title font-bold tracking-tight">{t(`greeting.${greetingKey()}`, { name })}</p>
             </div>
             <Link
@@ -166,20 +181,23 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ p
           <div className="contents 3xl:block">
             {/* Sync in error or stale data: one line above the session. */}
             <SyncHealthBanner issues={syncIssues} className="mb-3 shrink-0" />
-            {recent && (
+            {/* Run just done and not opened yet: it comes first, until it is opened or closed. */}
+            {doneRun && (
               <div className="mb-3 shrink-0">
-                <RecentRunCard
-                  run={recent}
-                  workout={recentWorkout}
-                  summary={recentEvaluation?.data?.summary ?? null}
-                  analyzing={(recentJob?.count ?? 0) > 0}
-                  aiReady={aiStatus.chat.active !== null}
-                  today={today}
-                />
+                <DismissibleRun id={doneRun.id} label={tRecent("dismiss")}>
+                  <RunDoneCard
+                    run={doneRun}
+                    today={today}
+                    heading={false}
+                    dismissible
+                    href={canAnalyze ? `/activities/${doneRun.id}#nota` : undefined}
+                    action={canAnalyze ? tRecent("analyze") : undefined}
+                  />
+                </DismissibleRun>
               </div>
             )}
             <div className="mb-3 shrink-0">
-              <TodayCard next={next} sameDay={sameDay} sessionsThatDay={daySessions.length} today={today} heat={heat} week={week} race={race} compact={recent !== null} />
+              <TodayCard next={next} sameDay={sameDay} sessionsThatDay={daySessions.length} today={today} heat={heat} week={week} race={race} compact={doneRun !== null} />
             </div>
             {/* First use: three steps above the chat; hides itself once steps are done. */}
             <GettingStarted {...firstRun} aiReady={aiStatus.chat.active !== null} className="mb-3 shrink-0" />
@@ -189,8 +207,12 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ p
             <GoalCard goal={goal} today={today} phases={phases} />
           </div>
         </aside>
-        <div className="flex min-h-0 flex-1 basis-0 flex-col lg:col-start-1 lg:row-start-1">
-          <Suspense fallback={<div className="skeleton min-h-0 flex-1 rounded-3xl" />}>
+        {/* Phone: the chat is a bar under the column, as tall as the space
+            left (it shows more of the coach's last message when there is
+            room), that opens full screen (see CoachChat). Desktop: the chat
+            itself, at full height in the left column. */}
+        <div className="flex shrink-0 grow basis-auto flex-col lg:col-start-1 lg:row-start-1 lg:min-h-0 lg:shrink lg:grow-0">
+          <Suspense fallback={<div className="skeleton min-h-28 flex-1 rounded-3xl" />}>
             <CoachChat key={prompt ?? ""} messages={withFailureMarks([...(messagesRes.data ?? [])].reverse())} proposals={withProposalExpiry(proposalsRes.data ?? [], today)} ai={aiStatus.chat} analyzingActivities={pendingEvaluationsRes.count ?? 0} />
           </Suspense>
         </div>

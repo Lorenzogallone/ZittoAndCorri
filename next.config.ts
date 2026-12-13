@@ -5,6 +5,9 @@ const withNextIntl = createNextIntlPlugin("./i18n/request.ts");
 
 const nextConfig: NextConfig = {
   experimental: {
+    // Transizioni tra le pagine (View Transitions API): le classi e le durate
+    // stanno in app/globals.css, la direzione la decide lib/nav-direction.ts.
+    viewTransition: true,
     // I file FIT importati dal browser passano da una server action: con GPS,
     // cuore, cadenza, distanza e lap una corsa lunga supera il limite di 1 MB.
     // 4 MB resta sotto il tetto delle funzioni Vercel (4,5 MB).

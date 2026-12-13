@@ -2,7 +2,8 @@ import { AppShell } from "@/components/app-shell";
 import { Skeleton } from "@/components/ui/skeleton";
 
 // Home fallback: same shape as the real page (greeting, session
-// card, week, chat), so the transition is smooth.
+// card, week, and the chat: a bar at the bottom on the phone, the left
+// column on desktop), so the transition is smooth.
 export default function Loading() {
   return (
     <AppShell fill wide>
@@ -28,7 +29,7 @@ export default function Loading() {
             </div>
           </div>
         </div>
-        <Skeleton className="min-h-40 flex-1 rounded-3xl lg:col-start-1 lg:row-span-2 lg:row-start-1" />
+        <Skeleton className="min-h-28 flex-1 rounded-3xl lg:col-start-1 lg:row-span-2 lg:row-start-1" />
       </div>
     </AppShell>
   );

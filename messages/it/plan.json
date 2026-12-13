@@ -51,16 +51,12 @@
   "detail": {
     "lightened": "alleggerita",
     "paused": "In pausa: ripristinala dal piano quando stai meglio.",
-    "doneOn": "Fatta {weekday}",
-    "done": "Fatta",
     "sections": {
       "what": "Cosa fare e perché",
       "how": "Come si svolge",
       "focus": "Su cosa concentrarti"
     },
     "typeGuide": "Che cos'è una seduta «{type}»? <read>Leggi</read>",
-    "markDone": "Segna come fatta",
-    "markedDone": "Segnata come fatta · annulla",
     "delete": {
       "button": "Elimina seduta",
       "confirm": "Eliminare questa seduta? Non si può annullare.",
@@ -68,6 +64,14 @@
       "error": "Errore durante l'eliminazione. Riprova.",
       "deleting": "Eliminazione...",
       "yes": "Sì, elimina"
+    },
+    "autoDone": "Si segna fatta da sola quando arriva la corsa.",
+    "markedByHand": "Segnata a mano come fatta",
+    "undoMark": "Annulla",
+    "missed": {
+      "title": "Nessuna corsa per questa seduta",
+      "text": "Se l'hai corsa senza orologio, registrala: la seduta risulta fatta da sola.",
+      "action": "Registra un'attività"
     }
   },
   "day": {

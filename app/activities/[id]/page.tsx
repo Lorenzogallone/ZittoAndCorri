@@ -14,7 +14,8 @@ import { segmentSpans } from "@/lib/metrics/segment-times";
 import { paceSeries } from "@/lib/metrics/pace-series";
 import { avgPace } from "@/lib/metrics/pace";
 import { bestEffortsForActivity, personalRecords } from "@/lib/metrics/best-efforts";
-import { cadencePoints, computeIntervals, intervalsUpToDate, paceCheckFor, persistDerived, persistIntervals } from "@/lib/derived";
+import { cadencePoints, computeIntervals, intervalsUpToDate, paceCheckFor, persistDerived, persistIntervals, plannedForActivity } from "@/lib/derived";
+import { plannedMeters } from "@/lib/plan/planned-distance";
 import { getEffectiveHrConfig } from "@/lib/zepp/effective-hr";
 import { getAiStatus } from "@/lib/ai/ai-status";
 import { effectiveAiJob } from "@/lib/ai/job-staleness";
@@ -119,8 +120,10 @@ export default async function ActivityDetailPage({
   // Pace check computed on the spot (the plan may have changed) and
   // personal records: if the saved data is missing or outdated, we update it
   // in the background.
-  const [paceResult, { data: runEfforts }] = await Promise.all([
+  const [paceResult, plannedWorkout, { data: runEfforts }] = await Promise.all([
     paceCheckFor(supabase, user.id, activity, streams?.gps_series ?? null),
+    // The session this run covered (any type, also without a pace to check): the page links to it.
+    plannedForActivity(supabase, user.id, activity),
     activity.sport === "running"
       ? supabase
           .from("activities")
@@ -246,6 +249,12 @@ export default async function ActivityDetailPage({
       evaluationJob={evaluationJob ? effectiveAiJob(evaluationJob) : null}
       planProposal={planProposal}
       keyConfigured={aiStatus.analysis.active !== null}
+      planned={plannedWorkout ? {
+        id: plannedWorkout.id,
+        type: plannedWorkout.type,
+        date: plannedWorkout.date,
+        meters: plannedMeters({ ...plannedWorkout, workout_steps: workoutStepsOrLegacy(plannedWorkout.workout_steps, plannedWorkout) }),
+      } : null}
     />
     </>
   );

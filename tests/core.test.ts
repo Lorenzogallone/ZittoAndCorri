@@ -248,7 +248,7 @@ test("the activity detail is essential: one Andamento chart, km in a table and a
   const map = readFileSync(new URL("../components/activity-map-client.tsx", import.meta.url), "utf8");
   assert.match(route, /dynamic\(\(\) => import\("@\/components\/activity-map-client"\)/);
   assert.match(route, /IntersectionObserver/);
-  assert.match(route, /near && !failed && \(?\s*<ActivityMapClient/);
+  assert.match(route, /near && drawn && !failed && \(?\s*<ActivityMapClient/);
   assert.match(map, /maxTileCacheSize: \d+/);
   assert.match(map, /webglcontextlost/);
   assert.match(map, /cooperativeGestures: embedded/);
@@ -328,7 +328,11 @@ test("the Profile button always opens the profile page", () => {
   assert.match(tabs, /href: "\/profile", labelKey: "profile"/);
   assert.match(shell, /"profile": "Profilo"/);
   assert.match(settings, /backHref="\/profile"/);
-  assert.match(backButton, /<Link href=\{fallbackHref\}/);
+  // The label names the real destination: the page's parent, or the page it was opened from.
+  assert.match(backButton, /const target = elsewhere \? origin : fallbackHref;/);
+  assert.match(backButton, /<Link\s+href=\{target\}/);
+  // «Back» through history only when this page was pushed from that destination.
+  assert.match(backButton, /pushedFromPath\(\) !== target/);
   assert.doesNotMatch(backButton, /window\.history\.length/);
 });
 

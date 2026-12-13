@@ -1,15 +1,16 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal, flushSync } from "react-dom";
 import { useLocale, useTranslations } from "next-intl";
 import { intlLocale, type Locale } from "@/i18n/config";
 import { useSearchParams } from "next/navigation";
-import { ChevronRight, CircleAlert, LoaderCircle, Maximize2, Minimize2, RotateCw, Send, Sparkles, SquarePen } from "lucide-react";
+import { ChevronDown, ChevronRight, CircleAlert, LoaderCircle, RotateCw, Send, SquarePen } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { placeCaretAtEnd, TextField } from "@/components/ui/text-field";
 import { MarkdownMessage } from "@/components/markdown-message";
+import { RunnerMark } from "@/components/runner-mark";
 import { ProposalCard } from "@/components/plan-proposal-card";
 import { cn } from "@/lib/utils";
 import { useAiJob } from "@/lib/use-ai-job";
@@ -116,6 +117,57 @@ function mergeServer<T extends { id: string; created_at: string }>(server: T[], 
   return extra.length ? [...server, ...extra] : server;
 }
 
+/** The curve of everything that slides (same as --ease-slide in globals.css). */
+const SLIDE = "cubic-bezier(0.32, 0.72, 0, 1)";
+/** Dragged further than this, or flicked faster, the sheet closes on release. */
+const DISMISS_DISTANCE = 140;
+const DISMISS_SPEED = 0.55; // px/ms
+
+const reducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+/** A message as one line of plain text, for the bar's preview. */
+function plainText(markdown: string): string {
+  return markdown
+    .replace(/```[\s\S]*?```/g, " ")
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/^\s{0,3}(#{1,6}|[-*+]|\d+\.|>)\s+/gm, "")
+    .replace(/[*_`~]/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/**
+ * How many whole lines fit in a box whose height is whatever space is left
+ * (never fewer than `min`). The box must not size itself on its text.
+ */
+function useLinesThatFit<T extends HTMLElement>(min: number) {
+  const ref = useRef<T>(null);
+  const [lines, setLines] = useState(min);
+  useEffect(() => {
+    const box = ref.current;
+    if (!box) return;
+    const observer = new ResizeObserver(() => {
+      const lineHeight = Number.parseFloat(getComputedStyle(box).lineHeight);
+      if (lineHeight > 0) setLines(Math.max(min, Math.floor((box.clientHeight + 1) / lineHeight)));
+    });
+    observer.observe(box);
+    return () => observer.disconnect();
+  }, [min]);
+  return [ref, lines] as const;
+}
+
+/** The coach's mark: the app's own runner on a tint of the main colour. */
+function CoachMark({ size = 32 }: { size?: number }) {
+  return (
+    <span
+      className="flex shrink-0 items-center justify-center rounded-full bg-primary/12 text-primary"
+      style={{ width: size, height: size }}
+    >
+      <RunnerMark size={Math.round(size * 0.78)} cutout="color-mix(in oklch, var(--primary) 12%, var(--card))" />
+    </span>
+  );
+}
+
 export function CoachChat({ messages, proposals, ai, analyzingActivities = 0 }: { messages: CoachMessage[]; proposals: PlanProposal[]; ai: AiSwitchState; analyzingActivities?: number }) {
   const t = useTranslations("coach.chat");
   const keyConfigured = ai.active !== null;
@@ -136,7 +188,11 @@ export function CoachChat({ messages, proposals, ai, analyzingActivities = 0 }: 
   const [resetting, setResetting] = useState(false);
   const [resetError, setResetError] = useState<string | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
+  const sheetRef = useRef<HTMLElement>(null);
+  const dockTextId = useId();
+  const [previewRef, previewLines] = useLinesThatFit<HTMLSpanElement>(2);
   const fieldRef = useRef<HTMLDivElement>(null);
+  const locale = useLocale() as Locale;
   const viewport = useVisibleViewport();
   // Analysis of new runs in progress: the reply appears in the chat on its own.
   useRefreshWhile(analyzingActivities > 0);
@@ -185,11 +241,53 @@ export function CoachChat({ messages, proposals, ai, analyzingActivities = 0 }: 
     if (list) list.scrollTo({ top: list.scrollHeight, behavior: isExpanded ? "auto" : "smooth" });
   }, [displayMessages.length, pending, isExpanded, visibleHeight, showEarlier]);
 
+  // Phone: a link that brings a question («Ask the coach for a plan») opens
+  // the chat on it instead of leaving it in the closed bar.
+  useEffect(() => {
+    if (!searchParams.get("prompt") || !window.matchMedia("(max-width: 1023.98px)").matches) return;
+    // One frame later: the page is painted, then the sheet rises over it.
+    const frame = requestAnimationFrame(() => setIsExpanded(true));
+    return () => cancelAnimationFrame(frame);
+  }, [searchParams]);
+
+  // The sheet rises from the bar it was opened from. Web Animations, so no
+  // transform is left on it afterwards and a drag can take over at any time.
+  useLayoutEffect(() => {
+    const sheet = sheetRef.current;
+    if (!isExpanded || !sheet) return;
+    if (reducedMotion()) sheet.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 160, easing: "ease-out" });
+    else sheet.animate([{ transform: "translateY(100%)" }, { transform: "translateY(0)" }], { duration: 460, easing: SLIDE });
+  }, [isExpanded]);
+
+  /** Opens the sheet; with `write` the keyboard comes up with it (same tap, as iOS requires). */
+  function openSheet(write: boolean) {
+    flushSync(() => setIsExpanded(true));
+    const field = fieldRef.current;
+    if (!write || !field || pending) return;
+    field.focus();
+    placeCaretAtEnd(field);
+  }
+
+  /** Slides the sheet away from where it is (`from` px below its place), then closes it. */
+  const closeSheet = useCallback((from = 0, speed = 0) => {
+    const sheet = sheetRef.current;
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    if (!sheet || reducedMotion()) return setIsExpanded(false);
+    const height = sheet.offsetHeight;
+    // A flick carries on at its own speed; a tap on «close» takes a fixed, short time.
+    const duration = speed > 0 ? Math.min(360, Math.max(160, (height - from) / speed)) : 320;
+    const animation = sheet.animate(
+      [{ transform: `translateY(${from}px)` }, { transform: `translateY(${height}px)` }],
+      { duration, easing: speed > 0 ? "cubic-bezier(0.2, 0.6, 0.4, 1)" : "cubic-bezier(0.4, 0, 1, 1)", fill: "forwards" },
+    );
+    animation.finished.then(() => setIsExpanded(false), () => setIsExpanded(false));
+  }, []);
+
   useEffect(() => {
     if (!isExpanded) return;
     const previousOverflow = document.body.style.overflow;
     const collapseOnEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setIsExpanded(false);
+      if (event.key === "Escape") closeSheet();
     };
     document.body.style.overflow = "hidden";
     window.addEventListener("keydown", collapseOnEscape);
@@ -197,7 +295,48 @@ export function CoachChat({ messages, proposals, ai, analyzingActivities = 0 }: 
       document.body.style.overflow = previousOverflow;
       window.removeEventListener("keydown", collapseOnEscape);
     };
-  }, [isExpanded]);
+  }, [isExpanded, closeSheet]);
+
+  // Drag the header down to close: the sheet follows the finger from where it
+  // was grabbed; on release it closes if pulled far or flicked, else it returns.
+  const drag = useRef<{ id: number; startY: number; lastY: number; lastT: number; speed: number; active: boolean } | null>(null);
+  function onHeaderPointerDown(event: React.PointerEvent<HTMLElement>) {
+    if (!isExpanded || event.button !== 0 || (event.target as Element).closest("button, a")) return;
+    drag.current = { id: event.pointerId, startY: event.clientY, lastY: event.clientY, lastT: event.timeStamp, speed: 0, active: false };
+  }
+  function onHeaderPointerMove(event: React.PointerEvent<HTMLElement>) {
+    const state = drag.current;
+    const sheet = sheetRef.current;
+    if (!state || state.id !== event.pointerId || !sheet) return;
+    const dy = event.clientY - state.startY;
+    if (!state.active) {
+      if (dy < 8) return;
+      state.active = true;
+      try {
+        event.currentTarget.setPointerCapture(event.pointerId);
+      } catch {
+        // Pointer already gone: the drag simply ends at the next event.
+      }
+      sheet.getAnimations().forEach((animation) => animation.cancel());
+    }
+    const dt = event.timeStamp - state.lastT;
+    if (dt > 0) state.speed = 0.6 * ((event.clientY - state.lastY) / dt) + 0.4 * state.speed;
+    state.lastY = event.clientY;
+    state.lastT = event.timeStamp;
+    sheet.style.transform = `translateY(${Math.max(0, dy)}px)`;
+    sheet.style.borderRadius = "1.5rem 1.5rem 0 0";
+  }
+  function onHeaderPointerEnd(event: React.PointerEvent<HTMLElement>) {
+    const state = drag.current;
+    const sheet = sheetRef.current;
+    drag.current = null;
+    if (!state || state.id !== event.pointerId || !state.active || !sheet) return;
+    const dy = Math.max(0, event.clientY - state.startY);
+    sheet.style.transform = "";
+    sheet.style.borderRadius = "";
+    if (event.type === "pointerup" && (dy > DISMISS_DISTANCE || state.speed > DISMISS_SPEED)) return closeSheet(dy, Math.max(state.speed, 1.2));
+    if (!reducedMotion()) sheet.animate([{ transform: `translateY(${dy}px)` }, { transform: "translateY(0)" }], { duration: 320, easing: SLIDE });
+  }
 
   async function newChat() {
     if (pending || resetting) return;
@@ -295,32 +434,15 @@ export function CoachChat({ messages, proposals, ai, analyzingActivities = 0 }: 
     submit();
   }
 
-  // Phone: the chat in the home is small, so writing (or reading) opens it
-  // full screen. The expansion is synchronous and the field gets the focus
-  // inside the same tap: that way iOS opens the keyboard right away.
-  function expandAndWrite() {
-    flushSync(() => setIsExpanded(true));
-    const field = fieldRef.current;
-    if (!field || pending) return;
-    field.focus();
-    placeCaretAtEnd(field);
-  }
-
-  /** Tapping the messages (not a link or button) opens the chat full screen to read. */
-  function expandToRead(event: React.MouseEvent<HTMLDivElement>) {
-    if (isExpanded || window.matchMedia("(min-width: 64rem)").matches) return;
-    if ((event.target as HTMLElement).closest("a, button, input, select, textarea, summary, label, [role=button], [contenteditable]")) return;
-    if (window.getSelection()?.toString()) return;
-    setIsExpanded(true);
-  }
-
   const chat = (
     <section
+      ref={sheetRef}
       className={cn(
-        "flex min-h-0 flex-col overflow-hidden",
+        "min-h-0 flex-col overflow-hidden",
         isExpanded
-          ? "fixed inset-x-0 top-0 z-[80] h-[100dvh] bg-background"
-          : "flex-1 basis-0 rounded-3xl bg-card shadow-[var(--surface-shadow)] ring-1 ring-border/60",
+          ? "fixed inset-x-0 top-0 z-[80] flex h-[100dvh] bg-background shadow-[0_-12px_40px_-16px_oklch(0_0_0/0.3)]"
+          // Phone: closed, the chat is the bar below; this card is the desktop one.
+          : "hidden flex-1 basis-0 rounded-3xl bg-card shadow-[var(--surface-shadow)] ring-1 ring-border/60 lg:flex",
       )}
       style={isExpanded && viewport ? { top: viewport.top, height: viewport.height } : undefined}
       role={isExpanded ? "dialog" : undefined}
@@ -328,10 +450,22 @@ export function CoachChat({ messages, proposals, ai, analyzingActivities = 0 }: 
       aria-label={isExpanded ? t("chatLabel") : undefined}
     >
       <header
-        className="flex items-center gap-2 border-b border-border/60 py-2 pl-4 pr-2"
-        style={isExpanded ? { paddingTop: "max(env(safe-area-inset-top, 0px), 0.625rem)" } : undefined}
+        className={cn("relative flex items-center gap-2 border-b border-border/60 py-2 pl-4 pr-2", isExpanded && "touch-none select-none")}
+        style={isExpanded ? { paddingTop: "calc(max(env(safe-area-inset-top, 0px), 0.625rem) + 0.5rem)" } : undefined}
+        onPointerDown={onHeaderPointerDown}
+        onPointerMove={onHeaderPointerMove}
+        onPointerUp={onHeaderPointerEnd}
+        onPointerCancel={onHeaderPointerEnd}
       >
-        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary/12 text-primary"><Sparkles size={16} /></span>
+        {/* The handle says the sheet can be pulled down. */}
+        {isExpanded && (
+          <span
+            aria-hidden="true"
+            className="absolute left-1/2 h-1 w-9 -translate-x-1/2 rounded-full bg-muted-foreground/30"
+            style={{ top: "max(env(safe-area-inset-top, 0px), 0.375rem)" }}
+          />
+        )}
+        <CoachMark />
         <div className="ml-1 min-w-0 flex-1">
           <h2 className="text-body font-semibold leading-tight">{t("title")}</h2>
           <AiModelLine state={ai} />
@@ -347,19 +481,12 @@ export function CoachChat({ messages, proposals, ai, analyzingActivities = 0 }: 
         >
           {resetting ? <LoaderCircle className="animate-spin" /> : <SquarePen />}
         </Button>
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-sm"
-          // On desktop the chat is already large: no full screen.
-          className="lg:hidden"
-          onClick={() => setIsExpanded((expanded) => !expanded)}
-          aria-label={isExpanded ? t("collapseLabel") : t("expandLabel")}
-          aria-pressed={isExpanded}
-          title={isExpanded ? t("collapse") : t("expand")}
-        >
-          {isExpanded ? <Minimize2 /> : <Maximize2 />}
-        </Button>
+        {/* Only the sheet (phone) closes: on desktop the chat is part of the page. */}
+        {isExpanded && (
+          <Button type="button" variant="ghost" size="icon-sm" onClick={() => closeSheet()} aria-label={t("closeLabel")} title={t("closeLabel")}>
+            <ChevronDown />
+          </Button>
+        )}
       </header>
       {resetError && <p className="border-b border-border/50 px-4 py-2 text-xs text-destructive">{resetError}</p>}
       {analyzingActivities > 0 && (
@@ -368,7 +495,7 @@ export function CoachChat({ messages, proposals, ai, analyzingActivities = 0 }: 
           {t("analyzingActivities", { count: analyzingActivities })}
         </div>
       )}
-      <div ref={listRef} onClick={expandToRead} className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-4 py-5">
+      <div ref={listRef} className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-4 py-5">
         {!showEarlier && session.earlier > 0 && (
           <button type="button" onClick={() => setShowEarlier(true)} className="mx-auto block rounded-full bg-muted px-3 py-1.5 text-xs font-medium text-muted-foreground">
             {t("showEarlier")}
@@ -425,25 +552,85 @@ export function CoachChat({ messages, proposals, ai, analyzingActivities = 0 }: 
         // Full screen: above the home indicator, or attached to the keyboard when open.
         style={isExpanded ? { paddingBottom: viewport?.keyboard ? "0.5rem" : "max(env(safe-area-inset-bottom, 0px), 0.75rem)" } : undefined}
       >
-        {!keyConfigured ? <Link href="/settings?tab=coach" className="pressable block rounded-xl bg-primary/10 px-4 py-3 text-center text-sm font-medium text-primary">{t("addKey")}</Link> : <div className="flex items-end gap-2">
-          <div className="relative min-w-0 flex-1">
-            <TextField ref={fieldRef} aria-label={t("writeLabel")} value={message} onValueChange={setMessage} onKeyDown={sendOnEnter} rows={1} disabled={pending} placeholder={t("writePlaceholder")} className="max-h-32" />
-            {/* Phone, chat in the home: the tap on the field opens it full screen first. */}
-            {!isExpanded && <button type="button" onClick={expandAndWrite} className="absolute inset-0 cursor-text lg:hidden" aria-label={t("writeLabel")} />}
-          </div>
-          <Button type="button" size="icon" disabled={pending || !message.trim()} aria-label={t("send")} onClick={submit}><Send size={17} /></Button></div>}
+        {!keyConfigured ? <Link href="/settings?tab=coach" className="pressable block rounded-xl bg-primary/10 px-4 py-3 text-center text-sm font-medium text-primary">{t("addKey")}</Link> : <div className="flex items-end gap-2"><TextField ref={fieldRef} aria-label={t("writeLabel")} value={message} onValueChange={setMessage} onKeyDown={sendOnEnter} rows={1} disabled={pending} placeholder={t("writePlaceholder")} className="max-h-32" /><Button type="button" size="icon" disabled={pending || !message.trim()} aria-label={t("send")} onClick={submit}><Send size={17} /></Button></div>}
         {/* A message's error sits under the message, with "Riprova". */}
         {error && !failedId && <p role="alert" className="mt-2 text-xs text-destructive">{error}</p>}
       </div>
     </section>
   );
 
+  // The bar (phone, chat closed): the coach's last words and a field-shaped
+  // button. Both open the sheet; the second one with the keyboard. It fills
+  // the space the home leaves under its cards: two lines of the message when
+  // the screen is full, as many as fit when it is not.
+  const lastSaid = [...displayMessages].reverse().find((item) => item.kind !== "status");
+  const preview = pending
+    ? t("reasoning")
+    : analyzingActivities > 0
+      ? t("dockAnalyzing")
+      : lastSaid
+        ? plainText(lastSaid.content).slice(0, 420)
+        : t("emptyIntro");
+  const busy = pending || analyzingActivities > 0;
+  // What needs an answer must show on the closed bar too: a message that did
+  // not go through and a plan change waiting for a yes or a no.
+  const unsent = !pending && lastSaid?.role === "user" && (sendErrorOf(lastSaid) != null || failedId === lastSaid.id);
+  const proposalWaiting = displayProposals.some((proposal) => proposal.status === "pending");
+  const dock = (
+    <div className="flex min-h-0 flex-1 flex-col rounded-3xl bg-card shadow-[var(--surface-shadow)] ring-1 ring-border/60 lg:hidden dark:ring-white/8">
+      <button
+        type="button"
+        onClick={() => openSheet(false)}
+        aria-label={t("dockOpen")}
+        aria-describedby={dockTextId}
+        className="pressable flex min-h-0 w-full flex-1 items-start gap-3 rounded-t-3xl px-3.5 pb-2 pt-3 text-left [--press-scale:0.985]"
+      >
+        <CoachMark size={34} />
+        {/* Read after the button's name, and again when the coach replies with the chat closed. */}
+        <span id={dockTextId} aria-live="polite" className="flex min-h-0 min-w-0 flex-1 flex-col self-stretch">
+          <span className="flex shrink-0 items-baseline justify-between gap-2">
+            <span className="text-caption font-semibold">{lastSaid?.role === "user" && !busy ? t("writeLabel") : t("title")}</span>
+            {lastSaid && !busy && <span className="shrink-0 text-micro text-muted-foreground tabular-nums">{messageTime(lastSaid.created_at, locale)}</span>}
+            {busy && <LoaderCircle size={13} className="shrink-0 animate-spin text-primary" aria-hidden="true" />}
+          </span>
+          {/* The text is out of flow: the box takes the height left over, not the height of the message. */}
+          <span ref={previewRef} className="relative mt-0.5 min-h-[2lh] flex-1 text-caption leading-snug text-muted-foreground">
+            <span className="absolute inset-x-0 top-0 line-clamp-2" style={{ WebkitLineClamp: previewLines }}>{preview}</span>
+          </span>
+          {unsent ? (
+            <span className="mt-1.5 flex shrink-0 items-center gap-1.5 text-caption font-medium text-destructive">
+              <CircleAlert size={14} className="shrink-0" aria-hidden="true" /> {t("dockUnsent")}
+            </span>
+          ) : proposalWaiting && (
+            <span className="mt-1.5 flex shrink-0 items-center gap-1.5 text-caption font-medium text-primary">
+              <span className="size-1.5 shrink-0 rounded-full bg-primary" aria-hidden="true" /> {t("dockProposal")}
+            </span>
+          )}
+        </span>
+      </button>
+      <div className="shrink-0 px-3 pb-3">
+        {keyConfigured ? (
+          <button
+            type="button"
+            onClick={() => openSheet(true)}
+            className="pressable flex h-11 w-full items-center justify-between rounded-full bg-muted pl-4 pr-1.5 text-base text-muted-foreground [--press-scale:0.985]"
+          >
+            {message.trim() ? <span className="truncate text-foreground">{message}</span> : t("dockPlaceholder")}
+            <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground" aria-hidden="true"><Send size={15} /></span>
+          </button>
+        ) : (
+          <Link href="/settings?tab=coach" className="pressable block rounded-full bg-primary/10 px-4 py-3 text-center text-caption font-medium text-primary">{t("addKey")}</Link>
+        )}
+      </div>
+    </div>
+  );
+
   // In full screen the chat goes straight into the body: outside the container that
   // scrolls (which on iOS clipped it and left it under the bottom bar).
-  return isExpanded ? (
+  return (
     <>
-      <div className="min-h-0 flex-1 basis-0 rounded-3xl bg-card ring-1 ring-border/60" aria-hidden="true" />
-      {createPortal(chat, document.body)}
+      {dock}
+      {isExpanded ? createPortal(chat, document.body) : chat}
     </>
-  ) : chat;
+  );
 }

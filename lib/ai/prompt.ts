@@ -13,7 +13,7 @@ import { DEFAULT_LOCALE, type Locale } from "../../i18n/config.ts";
  */
 export function languageRule(locale: Locale): string {
   if (locale === DEFAULT_LOCALE) return "";
-  return "- LINGUA (prevale su ogni altra indicazione di lingua in questo prompt): l'atleta usa l'app in inglese. Scrivi in inglese naturale TUTTO il testo destinato a lui o salvato per lui: reply, summary, review, description, focus, label degli step, note, motivi, riassunti e ricordi, con la terminologia di corsa usata in inglese (easy run, tempo run, intervals, long run, recovery, pace, cadence). Nomi di campi, chiavi e valori enumerati dello schema non si traducono. Il contesto può contenere frasi in italiano (note, ricordi, etichette): capiscile e rispondi comunque in inglese.";
+  return "- LINGUA (prevale su ogni altra indicazione di lingua in questo prompt): l'atleta usa l'app in inglese. Scrivi in inglese naturale TUTTO il testo destinato a lui o salvato per lui: reply, headline, summary, review, description, focus, label degli step, note, motivi, riassunti e ricordi, con la terminologia di corsa usata in inglese (easy run, tempo run, intervals, long run, recovery, pace, cadence). Nomi di campi, chiavi e valori enumerati dello schema non si traducono. Il contesto può contenere frasi in italiano (note, ricordi, etichette): capiscile e rispondi comunque in inglese.";
 }
 
 // ── Evaluation of a single run ─────────────────────────────────────────
@@ -21,6 +21,11 @@ export function languageRule(locale: Locale): string {
 export const evaluationSchema: Schema = {
   type: Type.OBJECT,
   properties: {
+    headline: {
+      type: Type.STRING,
+      description:
+        "Una sola frase breve per la home dell'app, al massimo 90 caratteri: il succo della corsa come lo diresti a voce all'atleta. Al più un numero, niente elenchi, niente due punti o punto e virgola.",
+    },
     summary: {
       type: Type.STRING,
       description:
@@ -48,10 +53,13 @@ export const evaluationSchema: Schema = {
       },
     },
   },
-  required: ["summary", "details", "flags"],
+  required: ["headline", "summary", "details", "flags"],
 };
 
 export const evaluationResponseSchemaZod = z.object({
+  // Shown on the home card: a missing or odd value never fails the analysis
+  // (the card falls back to the first sentence of the summary).
+  headline: z.string().trim().min(1).max(240).nullish().catch(null),
   summary: z.string().min(1).max(4000),
   details: z.array(z.string().trim().min(1).max(120)).max(5).default([]),
   flags: z.object({
@@ -111,6 +119,7 @@ export function buildEvaluationPrompt(
     "- I numeri (passi, volumi, carico, predizioni) sono già calcolati e te li fornisco — NON inventarne di nuovi nella valutazione, puoi solo commentarli: summary e details sono solo testo qualitativo in italiano.",
     "- Piano e attività NON hanno un collegamento esplicito. La seduta con matched=true è quella abbinata a questa attività confrontando le sedute e le corse dello stesso giorno (distanza, durata, ordine, momento): con due sedute e due corse nello stesso giorno non è per forza la prima. Usala come riferimento, ma verifica con passo, HR, descrizione e note: se i dati dicono altro (o nessuna seduta ha matched=true), deduci tu la corrispondenza più probabile. Non forzare un abbinamento: se è incerto o non c'è, dillo.",
     "- Il tag 'unclassified' significa soltanto corsa importata e non classificata: NON trattarla automaticamente come easy. Deduci la natura dello sforzo dai dati reali e dall'eventuale seduta pianificata compatibile.",
+    "- headline è la frase che l'atleta legge sulla home subito dopo la corsa: UNA frase sola, al massimo 90 caratteri, che dice com'è andata e, se conta, cosa ne consegue. Tono da allenatore a voce, concreto. Al più un numero; niente elenchi, due punti, punto e virgola, saluti o emoji. Non è l'inizio della summary copiato: è il succo.",
     "- Trasforma le note libere dell'atleta nel campo details: massimo 5 punti telegrafici, preferibilmente 2-6 parole ciascuno, un'informazione per punto. Consolida i dettagli già catalogati, elimina duplicati, non riportare la frase originale e non inventare nulla. Nella summary non citare testualmente il commento grezzo. Se non ci sono informazioni personali aggiuntive, restituisci un array vuoto.",
     "- Inquadra la corsa nella fase di allenamento corrente (vedi memoria coach nel contesto): un easy in settimana di scarico si giudica diversamente da uno in piena fase di carico.",
     "- Giudica lo sforzo REALE, non solo il passo: usa HR media e relativa zona, tempo in zona, deriva cardiaca (decoupling) e cadenza quando presenti. Se una seduta easy/lungo esce nettamente dalla Z1 (zona facile) o ha deriva alta, dillo esplicitamente (flag easy_too_fast) e spiega la conseguenza: a oggi quel ritmo non è davvero easy e il piano dovrà tenerne conto. Se il workout previsto aveva una HR target, confronta HR reale vs target.",
@@ -139,8 +148,8 @@ export function buildEvaluationPrompt(
     activityDetail,
     "",
     allowPlanChanges
-      ? "Restituisci una valutazione discorsiva (summary, 3-5 frasi), i dettagli catalogati, i flag pertinenti (true solo se davvero applicabili, altrimenti ometti/false) e, solo se davvero necessarie, le modifiche al piano (plan_summary, workouts, remove_dates)."
-      : "Restituisci una valutazione discorsiva (summary, 3-5 frasi), i dettagli catalogati e i flag pertinenti (true solo se davvero applicabili, altrimenti ometti/false).",
+      ? "Restituisci la frase per la home (headline), una valutazione discorsiva (summary, 3-5 frasi), i dettagli catalogati, i flag pertinenti (true solo se davvero applicabili, altrimenti ometti/false) e, solo se davvero necessarie, le modifiche al piano (plan_summary, workouts, remove_dates)."
+      : "Restituisci la frase per la home (headline), una valutazione discorsiva (summary, 3-5 frasi), i dettagli catalogati e i flag pertinenti (true solo se davvero applicabili, altrimenti ometti/false).",
   ].join("\n");
 }
 

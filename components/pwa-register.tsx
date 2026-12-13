@@ -37,6 +37,13 @@ export function PwaRegister() {
     ) {
       return;
     }
+    // In development the chunks keep the same address while their content
+    // changes: the cache-first worker would serve stale CSS and JS. Remove it.
+    if (process.env.NODE_ENV !== "production") {
+      void navigator.serviceWorker.getRegistrations().then((list) => list.forEach((item) => item.unregister()));
+      if ("caches" in window) void caches.keys().then((keys) => keys.forEach((key) => caches.delete(key)));
+      return;
+    }
 
     let registration: ServiceWorkerRegistration | null = null;
     let cancelled = false;

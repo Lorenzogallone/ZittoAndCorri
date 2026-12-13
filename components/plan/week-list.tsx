@@ -105,7 +105,7 @@ function DayRow({ day, today }: { day: PlanDay; today: string }) {
         )}
       >
         <div className="w-9 shrink-0 text-center 2xl:flex 2xl:w-auto 2xl:items-baseline 2xl:gap-1.5 2xl:pr-7 2xl:text-left">
-          <p className={cn("text-micro uppercase tracking-wide", isToday ? "font-semibold text-primary" : "text-muted-foreground")}>{weekday}</p>
+          <p className={cn("text-micro first-letter:uppercase", isToday ? "font-semibold text-primary" : "text-muted-foreground")}>{weekday}</p>
           <p className={cn("font-display text-heading font-bold tabular-nums leading-tight", isToday && "text-primary")}>{date.getUTCDate()}</p>
         </div>
         <div className="min-w-0 flex-1">

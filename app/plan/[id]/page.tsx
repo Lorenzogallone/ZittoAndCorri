@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { getLocale, getTranslations } from "next-intl/server";
 import { intlLocale, type Locale } from "@/i18n/config";
-import { Check, ChevronRight } from "lucide-react";
+import { Plus } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
 import { AppShell } from "@/components/app-shell";
 import { Section } from "@/components/section";
@@ -14,14 +14,16 @@ import { AdaptSheet } from "@/components/plan/adapt-sheet";
 import { RacePacingCard } from "@/components/plan/race-pacing";
 import { updateWorkoutStatus } from "../actions";
 import { DeleteWorkoutButton } from "./delete-workout-button";
-import { MarkDoneButton } from "./mark-done-button";
-import { activeDuration, formatDistance, formatDuration, formatPace } from "@/lib/format";
+import { RunDoneCard } from "@/components/home/run-done-card";
+import { Button } from "@/components/ui/button";
+import { loadDoneRun } from "@/lib/plan/done-run";
+import { activeDuration } from "@/lib/format";
 import { typeLabel } from "@/lib/activity-meta";
 import { workoutTypeGuide, workoutHeadline } from "@/lib/workout-guide";
 import { workoutStepsOrLegacy } from "@/lib/workout-steps";
 import { estimateWorkout } from "@/lib/workout-estimate";
 import { plannedMeters } from "@/lib/plan/planned-distance";
-import { addDays, relativeDayLabel, romeDay, weekdayName } from "@/lib/local-date";
+import { addDays, relativeDayLabel, romeDay } from "@/lib/local-date";
 import { adjustStepsForHeat } from "@/lib/metrics/heat";
 import { enduranceBase, goalRaceRange, predictionReference, predictTimeRange } from "@/lib/metrics/race-prediction";
 import { heatForDates } from "@/lib/weather";
@@ -94,7 +96,8 @@ export default async function PlannedWorkoutPage({ params }: Props) {
     .flatMap((step) => [step.pace_min_s_km, step.pace_max_s_km])
     .filter((pace): pace is number => pace != null)
     .sort((a, b) => a - b)[0] ?? null;
-  const done = workout.status === "completed";
+  // Marked done by hand, before runs were matched to sessions on their own.
+  const markedByHand = workout.status === "completed";
   // With several sessions and runs on the same day, the run that most resembles
   // this session (not necessarily the first of the day).
   // If there is none, a run of the same type up to two days before or after.
@@ -104,7 +107,11 @@ export default async function PlannedWorkoutPage({ params }: Props) {
     withinWindow(dayActivities ?? [], range),
   ).get(workout.id);
   const doneActivity = (dayActivities ?? []).find((activity) => activity.id === matchedId);
-  const doneDay = doneActivity ? romeDay(doneActivity.started_at) : null;
+  // The session and the run that covered it live on the same page: the run's
+  // card (route, numbers, the coach's sentence) opens the run itself.
+  const doneRun = doneActivity ? await loadDoneRun(supabase, doneActivity) : null;
+  // A past session with no run: nothing to tick by hand, the way in is logging the run.
+  const missed = !doneActivity && !markedByHand && workout.status !== "skipped" && workout.date < today;
 
   // Race strategy: target time if it is the goal race, otherwise prediction.
   const isGoalRace = goal?.race_date === workout.date;
@@ -147,19 +154,21 @@ export default async function PlannedWorkoutPage({ params }: Props) {
     <AppShell backHref="/plan" backLabel={t("title")} hideTabBar wide>
       {/* Desktop: session title and chart on the left, below the
           directions (in two columns from 2xl); on the right the completed run and actions.
-          On phone the groups do not generate boxes (contents): order unchanged. */}
-      <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_22rem] lg:grid-rows-[auto_1fr_auto] lg:gap-x-8 2xl:grid-cols-[minmax(0,1fr)_24rem] 3xl:gap-x-10">
+          On phone the groups do not generate boxes (contents) and the page is one
+          column in this order, except the run that covered the session: it comes
+          right under the title (negative `order`), before the session's own chart. */}
+      <div className="flex flex-col lg:grid lg:grid-cols-[minmax(0,1fr)_22rem] lg:grid-rows-[auto_1fr_auto] lg:gap-x-8 2xl:grid-cols-[minmax(0,1fr)_24rem] 3xl:gap-x-10">
       <div className="contents lg:col-start-1 lg:row-span-2 lg:row-start-1 lg:block">
-      <header className="mb-5">
-        <p className="text-sm text-muted-foreground">
-          <span className="capitalize">{relativeDayLabel(workout.date, today, locale)}</span> · {typeLabel(tl, workout.type)}
+      <header className="-order-2 mb-5 lg:order-none">
+        <p className="text-caption text-muted-foreground first-letter:uppercase">
+          {relativeDayLabel(workout.date, today, locale)} · {typeLabel(tl, workout.type)}
           {workout.adapted_from && workout.status !== "skipped" && ` · ${t("detail.lightened")}`}
         </p>
-        <h1 className="mt-1 text-3xl font-bold tracking-tight">
+        <h1 className="mt-1 font-display text-display font-bold tabular-nums tracking-tight text-balance">
           {headline ?? (meters > 0 ? kmText(meters, locale) : typeLabel(tl, workout.type))}
         </h1>
-        {summary && <p className="mt-1 text-sm text-muted-foreground tabular-nums">{summary}</p>}
-        {workout.status === "skipped" && <p className="mt-2 text-sm font-medium text-muted-foreground">{t("detail.paused")}</p>}
+        {summary && <p className="mt-2 text-caption text-muted-foreground tabular-nums">{summary}</p>}
+        {workout.status === "skipped" && <p className="mt-2 text-caption font-medium text-muted-foreground">{t("detail.paused")}</p>}
       </header>
 
       {steps.length > 0 && <WorkoutGraph steps={steps} type={workout.type} className="mb-6" />}
@@ -168,18 +177,19 @@ export default async function PlannedWorkoutPage({ params }: Props) {
 
       <div className="contents lg:col-start-2 lg:row-start-1 lg:block">
 
-      {doneActivity && (
-        <Link href={`/activities/${doneActivity.id}`} className="pressable animate-enter mb-6 flex items-center gap-3 rounded-2xl bg-primary/[0.07] px-4 py-3">
-          <span className="animate-pop flex h-7 w-7 items-center justify-center rounded-full bg-primary text-primary-foreground"><Check size={15} strokeWidth={3} /></span>
-          <span className="min-w-0 flex-1 text-sm">
-            <span className="font-medium">{doneDay && doneDay !== workout.date ? t("detail.doneOn", { weekday: weekdayName(doneDay, locale) }) : t("detail.done")}</span>
-            <span className="text-muted-foreground tabular-nums">
-              {" · "}{doneActivity.distance_m > 0 ? formatDistance(doneActivity.distance_m, locale) : formatDuration(activeDuration(doneActivity))}
-              {doneActivity.avg_pace_s_km ? ` · ${formatPace(doneActivity.avg_pace_s_km)}` : ""}
-            </span>
-          </span>
-          <ChevronRight size={16} className="text-muted-foreground" />
-        </Link>
+      {doneRun && (
+        <div className="-order-1 mb-6 lg:order-none">
+          <RunDoneCard run={doneRun} today={today} heading={false} />
+        </div>
+      )}
+      {missed && (
+        <div className="surface -order-1 mb-6 p-4 lg:order-none">
+          <p className="text-body font-medium">{t("detail.missed.title")}</p>
+          <p className="mt-1 text-caption text-muted-foreground">{t("detail.missed.text")}</p>
+          <Button asChild variant="outline" className="mt-3 w-full">
+            <Link href="/activities/new"><Plus size={16} aria-hidden="true" /> {t("detail.missed.action")}</Link>
+          </Button>
+        </div>
       )}
       </div>
 
@@ -218,20 +228,26 @@ export default async function PlannedWorkoutPage({ params }: Props) {
 
       <div className="contents lg:col-start-2 lg:row-start-2 lg:block lg:self-start">
 
-      {workout.status !== "skipped" && (
-        <div className="grid grid-cols-2 gap-2">
-          <form action={updateWorkoutStatus} className="col-span-2">
-            <input type="hidden" name="id" value={workout.id} />
-            <input type="hidden" name="status" value={done ? "planned" : "completed"} />
-            <MarkDoneButton done={done} />
-          </form>
-          {!done && workout.date >= today && (
-            <>
-              <MoveWorkout id={workout.id} date={workout.date} today={today} />
-              <AdaptSheet variant="inline" />
-            </>
-          )}
-        </div>
+      {/* No «mark as done»: a session is done when its run arrives (matched on
+          its own, even a day or two off). What is left to decide by hand is
+          moving it or easing it, while it is still to do. */}
+      {!doneActivity && !markedByHand && workout.status !== "skipped" && workout.date >= today && (
+        <>
+          <div className="grid grid-cols-2 gap-2">
+            <MoveWorkout id={workout.id} date={workout.date} today={today} />
+            <AdaptSheet variant="inline" />
+          </div>
+          <p className="mt-3 text-center text-caption text-muted-foreground">{t("detail.autoDone")}</p>
+        </>
+      )}
+      {/* Marked by hand in the past, with no run behind it: it can still be undone. */}
+      {markedByHand && !doneActivity && (
+        <form action={updateWorkoutStatus} className="flex items-center justify-between gap-3 rounded-2xl bg-muted/60 px-4 py-3">
+          <input type="hidden" name="id" value={workout.id} />
+          <input type="hidden" name="status" value="planned" />
+          <p className="text-caption text-muted-foreground">{t("detail.markedByHand")}</p>
+          <Button type="submit" variant="ghost" size="sm">{t("detail.undoMark")}</Button>
+        </form>
       )}
 
       <div className="mt-6">

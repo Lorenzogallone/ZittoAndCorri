@@ -40,7 +40,7 @@ function GoalCard({ goal, isActive, locale }: GoalCardProps) {
       className={`surface relative overflow-hidden p-5 ${isActive ? "ring-2 ring-primary/30" : ""}`}
     >
       {isActive && (
-        <span className="absolute top-3 right-3 text-micro font-semibold uppercase tracking-wider text-primary bg-primary/10 rounded-full px-2 py-0.5">
+        <span className="absolute top-3 right-3 text-micro font-semibold text-primary bg-primary/10 rounded-full px-2 py-0.5">
           {t("active")}
         </span>
       )}

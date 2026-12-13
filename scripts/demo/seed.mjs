@@ -518,6 +518,7 @@ const MEMORIES = [
 ];
 
 const evaluationFor = (r) => ({
+  headline: "Controlled long run with a negative split: the aerobic base is doing its job.",
   summary: `A controlled long run with a clear negative split: ${r.longKm} km at ${r.longPace}/km, with the second half ${r.halfGap} s/km faster than the first.`,
   details: [
     "Even pacing through the first 10 km, then a natural progression without forcing it.",

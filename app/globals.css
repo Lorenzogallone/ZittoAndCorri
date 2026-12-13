@@ -340,9 +340,10 @@
     box-shadow: var(--hero-shadow);
   }
 
-  /* Etichetta minuscola sopra titoli e metriche. */
+  /* Etichetta sopra titoli e metriche: come si scrive, senza maiuscole né
+     spaziatura forzata. La gerarchia la danno dimensione e colore. */
   .eyebrow {
-    @apply text-micro font-semibold uppercase tracking-[0.12em] text-muted-foreground;
+    @apply text-caption font-medium text-muted-foreground;
   }
   /* Nelle card hero l'eyebrow usa il grigio della hero (anche fuori da
      .surface-hero, con data-tone="hero"). */
@@ -621,4 +622,163 @@ input[type="datetime-local"]::-webkit-date-and-time-value {
 
 .animate-pwa-loading {
   animation: pwa-loading-bar 1.5s infinite ease-in-out;
+}
+/* ============================================================
+   Page transitions (View Transitions API, see components/app-shell.tsx).
+   Only the scrolling area moves («page»); bars and safe areas cross-fade in
+   place. The direction comes from <html data-nav>, set by NavigationProgress:
+   a deeper page pushes in from the right, going back pops it out the same way
+   it came, two tabs shift by their order in the bar. Phone only: from lg up
+   pages cross-fade, because a slide would run over the sidebar.
+   One curve for everything that slides (--ease-slide): fast start, long
+   settle, no overshoot.
+   ============================================================ */
+:root {
+  --ease-slide: cubic-bezier(0.32, 0.72, 0, 1);
+  --page-slide: 420ms;
+}
+
+@keyframes zc-vt-fade-out { to { opacity: 0; } }
+@keyframes zc-vt-fade-in { from { opacity: 0; } }
+@keyframes zc-vt-in-right { from { transform: translateX(100%); } }
+@keyframes zc-vt-out-right { to { transform: translateX(100%); } }
+@keyframes zc-vt-in-left { from { transform: translateX(-28%); opacity: 0.4; } }
+@keyframes zc-vt-out-left { to { transform: translateX(-28%); opacity: 0.4; } }
+@keyframes zc-vt-tab-out { to { transform: translateX(var(--tab-shift)); opacity: 0; } }
+@keyframes zc-vt-tab-in { from { transform: translateX(calc(var(--tab-shift) * -1)); opacity: 0; } }
+
+/* Only a navigation animates. Without a direction mark (a skeleton giving way
+   to its page, data refreshed in place) the change is immediate: a transition
+   blocks touches while it runs, and three in a row after one tap add up. */
+html:is(:not([data-nav]), [data-nav="idle"])::view-transition-group(*),
+html:is(:not([data-nav]), [data-nav="idle"])::view-transition-old(*),
+html:is(:not([data-nav]), [data-nav="idle"])::view-transition-new(*) {
+  animation: none !important;
+}
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 180ms;
+}
+::view-transition-group(page) {
+  animation-duration: var(--page-slide);
+  animation-timing-function: var(--ease-slide);
+}
+/* Default (skeleton to page, same-level changes, desktop): a short cross-fade. */
+::view-transition-old(page) {
+  animation: zc-vt-fade-out 140ms ease-out both;
+}
+::view-transition-new(page) {
+  animation: zc-vt-fade-in 200ms ease-out both;
+}
+
+@media (max-width: 1023.98px) {
+  html[data-nav="forward"]::view-transition-old(page) {
+    animation: zc-vt-out-left var(--page-slide) var(--ease-slide) both;
+  }
+  html[data-nav="forward"]::view-transition-new(page) {
+    animation: zc-vt-in-right var(--page-slide) var(--ease-slide) both;
+  }
+  /* Back: the page leaves on top, along the path it arrived by. */
+  html[data-nav="back"]::view-transition-old(page) {
+    z-index: 1;
+    animation: zc-vt-out-right var(--page-slide) var(--ease-slide) both;
+  }
+  html[data-nav="back"]::view-transition-new(page) {
+    animation: zc-vt-in-left var(--page-slide) var(--ease-slide) both;
+  }
+  html[data-nav="tab-next"]::view-transition-old(page),
+  html[data-nav="tab-prev"]::view-transition-old(page) {
+    animation: zc-vt-tab-out 150ms ease-in both;
+  }
+  html[data-nav="tab-next"]::view-transition-new(page),
+  html[data-nav="tab-prev"]::view-transition-new(page) {
+    animation: zc-vt-tab-in 260ms var(--ease-slide) 60ms both;
+  }
+  html[data-nav="tab-next"] { --tab-shift: -22px; }
+  html[data-nav="tab-prev"] { --tab-shift: 22px; }
+}
+
+/* Entrance of a page no transition brought in. On the phone that is a page
+   that was loaded: cold start, or the full reload the installed app does
+   after a save (<html> has no data-nav until the first navigation). During a
+   navigation the slide is the entrance. On desktop pages only cross-fade, so
+   there every page still rises into place. */
+html:not([data-nav]) .page-enter {
+  animation: zc-enter 0.42s cubic-bezier(0.2, 0.7, 0.2, 1) backwards;
+}
+@media (min-width: 1024px) {
+  .page-enter {
+    animation: zc-enter 0.42s cubic-bezier(0.2, 0.7, 0.2, 1) backwards;
+  }
+}
+
+/* The tab bar marker slides to the tapped tab. */
+.tab-marker {
+  transition: transform 380ms var(--ease-slide);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  /* No sliding: every change is the short cross-fade. */
+  html[data-nav]::view-transition-old(page) {
+    animation: zc-vt-fade-out 140ms ease-out both;
+  }
+  html[data-nav]::view-transition-new(page) {
+    animation: zc-vt-fade-in 200ms ease-out both;
+  }
+  ::view-transition-group(page) {
+    animation-duration: 0s;
+  }
+  .tab-marker {
+    transition: none;
+  }
+  .page-enter {
+    animation: none !important;
+  }
+}
+
+/* ============================================================
+   The route that draws itself (home card after a run, run page).
+   One stroke runs along the track and the end point lands last.
+   ============================================================ */
+@keyframes zc-trace-end {
+  from { opacity: 0; transform: scale(0.4); }
+  60% { opacity: 1; transform: scale(1.25); }
+  to { opacity: 1; transform: scale(1); }
+}
+.trace-draw {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  animation: zc-draw var(--trace-time, 1.3s) cubic-bezier(0.45, 0.05, 0.25, 1) var(--trace-delay, 0.25s) forwards;
+}
+.trace-end {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: zc-trace-end 0.4s cubic-bezier(0.3, 0.7, 0.3, 1) calc(var(--trace-time, 1.3s) + var(--trace-delay, 0.25s) - 0.1s) backwards;
+}
+/* The dot leading the line on the run page: it follows the same track with
+   the same timing, and fades as the end point lands. Hidden where a path
+   cannot be followed. */
+@keyframes zc-trace-head {
+  from { offset-distance: 0%; opacity: 1; }
+  92% { opacity: 1; }
+  to { offset-distance: 100%; opacity: 0; }
+}
+.trace-head {
+  opacity: 0;
+  offset-rotate: 0deg;
+}
+@supports (offset-path: path("M0,0")) {
+  .trace-head {
+    animation: zc-trace-head var(--trace-time, 1.3s) cubic-bezier(0.45, 0.05, 0.25, 1) var(--trace-delay, 0.25s) both;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .trace-draw {
+    animation: none;
+    stroke-dashoffset: 0;
+  }
+  .trace-end,
+  .trace-head {
+    animation: none;
+  }
 }

@@ -293,6 +293,8 @@ export interface Evaluation {
   user_id: string;
   activity_id: string;
   model: string | null;
+  /** One short sentence for the home card (migration 0035); null on older analyses. */
+  headline?: string | null;
   summary: string | null;
   /** Clean points extracted from the athlete's free comment. */
   details: string[] | null;
@@ -305,6 +307,7 @@ export interface Evaluation {
 
 /** Structured output of a run evaluation (Gemini responseSchema). */
 export interface EvaluationResult {
+  headline?: string | null;
   summary: string;
   details: string[];
   flags: Record<string, boolean>;

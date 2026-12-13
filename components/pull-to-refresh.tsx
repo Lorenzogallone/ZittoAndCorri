@@ -1,11 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { usePathname } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { Check, RefreshCw, TriangleAlert } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { tap } from "@/lib/haptics";
 import { refreshMessage, useAppRefresh } from "@/lib/use-app-refresh";
+import { pendingScroll, rememberScroll, scrollRestored } from "@/lib/nav-history";
 
 /** Distance (after resistance) beyond which, on release, it reloads. */
 const THRESHOLD = 72;
@@ -56,6 +58,23 @@ export function PullToRefresh({ className, children }: { className?: string; chi
   const refreshingRef = useRef(refreshing);
   const [showResult, setShowResult] = useState(false);
   const [held, setHeld] = useState(false);
+  const pathname = usePathname();
+
+  // Going back to a page reopens it where it was left (a list keeps its place).
+  // In a layout effect: the offset is already there when the page slides in.
+  // A skeleton too short to reach the offset leaves the restore to the real page.
+  useLayoutEffect(() => {
+    const main = mainRef.current;
+    if (!main) return;
+    const wanted = pendingScroll(pathname);
+    if (wanted != null && main.scrollHeight - main.clientHeight >= wanted - 1) {
+      main.scrollTop = wanted;
+      scrollRestored();
+    }
+    const onScroll = () => rememberScroll(pathname, main.scrollTop);
+    main.addEventListener("scroll", onScroll, { passive: true });
+    return () => main.removeEventListener("scroll", onScroll);
+  }, [pathname]);
 
   // Moves content and indicator without going through React on every touchmove.
   const paint = useCallback((distance: number, animate: boolean) => {

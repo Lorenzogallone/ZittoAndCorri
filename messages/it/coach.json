@@ -28,10 +28,6 @@
     "newChatTitle": "Nuova chat: il coach riparte senza la conversazione precedente",
     "newChatFailed": "Impossibile iniziare una nuova chat.",
     "newChatDivider": "Nuova chat · {time}",
-    "collapseLabel": "Riduci la chat",
-    "expandLabel": "Espandi la chat a tutto schermo",
-    "collapse": "Riduci",
-    "expand": "Espandi a tutto schermo",
     "analyzingActivities": "{count, plural, one {Sto analizzando una nuova attività…} other {Sto analizzando # attività…}}",
     "showEarlier": "Mostra la chat precedente",
     "freshTitle": "Nuova chat",
@@ -65,7 +61,13 @@
     "whatAndWhy": "Cosa fare e perché",
     "focusOn": "Su cosa concentrarti",
     "daysChanged": "{count, plural, one {# giorno} other {# giorni}}",
-    "openRun": "Vedi la corsa"
+    "openRun": "Vedi la corsa",
+    "dockOpen": "Apri la chat con il coach",
+    "dockPlaceholder": "Scrivi al coach…",
+    "dockAnalyzing": "Sto guardando la tua corsa…",
+    "closeLabel": "Chiudi la chat",
+    "dockUnsent": "Messaggio non inviato. Apri per riprovare.",
+    "dockProposal": "Una proposta per il piano aspetta la tua risposta"
   },
   "cost": {
     "promptTokens": "prompt {tokens} token",

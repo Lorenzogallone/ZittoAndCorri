@@ -6,6 +6,15 @@
       "runtimeExecutable": "npm",
       "runtimeArgs": ["run", "dev"],
       "port": 3000
+    },
+    {
+      "name": "next-demo",
+      "runtimeExecutable": "sh",
+      "runtimeArgs": [
+        "-c",
+        "eval \"$(npx supabase status -o env | grep -E '^(PUBLISHABLE_KEY|SECRET_KEY)=')\" && NEXT_PUBLIC_SUPABASE_URL=http://127.0.0.1:54321 NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=\"$PUBLISHABLE_KEY\" SUPABASE_SECRET_KEY=\"$SECRET_KEY\" CRON_SECRET=demo npx next dev -p 3100"
+      ],
+      "port": 3100
     }
   ]
 }

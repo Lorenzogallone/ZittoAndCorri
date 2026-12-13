@@ -205,7 +205,7 @@ export function CoachMemorySection({ memories }: { memories: CoachMemory[] }) {
               ) : (
                 <div className={`flex items-start gap-2 ${expired(memory) ? "opacity-55" : ""}`}>
                   <div className="min-w-0 flex-1">
-                    <p className="text-micro font-medium uppercase tracking-wide text-muted-foreground">
+                    <p className="text-caption font-medium text-muted-foreground">
                       {t.has(`categories.${memory.category}`) ? t(`categories.${memory.category}`) : memory.category}
                       {memory.valid_until && (expired(memory)
                         ? ` · ${t("expiredOn", { date: shortDate(memory.valid_until, locale) })}`

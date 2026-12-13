@@ -63,16 +63,7 @@
     }
   },
   "recentRun": {
-    "titleRun": "Corsa appena fatta",
-    "titleActivity": "{sport} appena fatta",
-    "plannedDone": "{when} · {workout} ✓",
-    "distance": "Distanza",
-    "time": "Tempo",
-    "pace": "Passo",
     "analyze": "Analizza la corsa con il coach",
-    "analyzing": "Il coach sta analizzando la corsa…",
-    "readAnalysis": "Leggi l'analisi del coach",
-    "open": "Vedi la corsa",
     "dismiss": "Nascondi"
   },
   "today": {
@@ -98,7 +89,11 @@
     "sessionDone": "Fatta",
     "thisWeek": "Questa settimana",
     "nextOn": "Prossima · {when}",
-    "details": "Dettagli"
+    "details": "Dettagli",
+    "doneAt": "Fatta {day} alle {time}",
+    "routeAlt": "Traccia della corsa",
+    "coachAnalyzing": "Il coach sta guardando la corsa…",
+    "plannedWas": "In programma: {session}"
   },
   "upcoming": {
     "title": "Poi in programma",

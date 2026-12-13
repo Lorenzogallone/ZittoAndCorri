@@ -3,6 +3,8 @@
 import { useEffect, useRef, useState } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
 import { clientLog, isStandalone } from "@/lib/clientlog";
+import { navDirection } from "@/lib/nav-direction";
+import { pendingScroll, previousPath, requestScrollRestore, scrollRestored, setPreviousPath, setPushedFrom, takeExpectedPop } from "@/lib/nav-history";
 
 /**
  * Thin brand-orange progress bar at the top of the screen that animates
@@ -21,8 +23,42 @@ import { clientLog, isStandalone } from "@/lib/clientlog";
  * navigation does not complete within NAV_WATCHDOG_MS, we force a "real"
  * navigation (full document load) to the destination: a full load is
  * reliable where the RSC fetch stalls.
+ *
+ * PAGE TRANSITIONS: the same three hooks know where a navigation is going
+ * before it starts, so they also mark its direction on <html data-nav>
+ * (forward, back, tab-next, tab-prev, fade). The view-transition rules in
+ * globals.css read it; the mark goes back to «idle» when that transition ends,
+ * so later changes (a skeleton giving way to its page) do not animate.
  */
 const NAV_WATCHDOG_MS = 6000;
+
+let navStamp = 0;
+
+/** Marks the direction of the navigation about to start. */
+function markDirection(from: string, to: string) {
+  const direction = navDirection(from, to);
+  navStamp += 1;
+  document.documentElement.dataset.nav = direction;
+  if (direction === "back") requestScrollRestore(to);
+}
+
+/**
+ * Back to «idle», not removed: the attribute is absent only until the first
+ * navigation, which is how globals.css tells a page that was loaded (it gets
+ * its own entrance) from one a transition brought in.
+ */
+function clearDirection(stamp: number) {
+  const root = document.documentElement;
+  // Nothing to end when no navigation was ever marked (a transition React runs while the page loads).
+  if (stamp === navStamp && root.dataset.nav !== undefined) root.dataset.nav = "idle";
+}
+
+/** No transition for the change about to happen (and none left over from a tap that went nowhere). */
+function unmarkDirection() {
+  navStamp += 1;
+  document.documentElement.dataset.nav = "idle";
+}
+
 
 export function NavigationProgress() {
   const pathname = usePathname();
@@ -74,7 +110,10 @@ export function NavigationProgress() {
 
     // Safety net: if the route never resolves (e.g. same-page navigation
     // or an aborted transition) auto-complete so the bar never gets stuck.
-    safetyRef.current = setTimeout(() => completeProgress(), 10000);
+    safetyRef.current = setTimeout(() => {
+      unmarkDirection();
+      completeProgress();
+    }, 10000);
 
     // Watchdog: if the navigation hangs (RSC bug on standalone iOS),
     // force a full document load to the destination. Standalone only:
@@ -109,11 +148,36 @@ export function NavigationProgress() {
   useEffect(() => {
     const currentRoute = `${pathname}?${searchParams}`;
     if (currentRoute !== prevRouteRef.current) {
+      setPreviousPath(prevRouteRef.current.split("?")[0]);
       prevRouteRef.current = currentRoute;
       clientLog("nav:complete", { route: pathname });
       completeProgress();
+      // No view transition ran (old browser, reduced data): drop the mark anyway.
+      const stamp = navStamp;
+      const timer = setTimeout(() => clearDirection(stamp), 1500);
+      return () => clearTimeout(timer);
     }
   }, [pathname, searchParams]);
+
+  // The direction mark lasts for one view transition only.
+  useEffect(() => {
+    const doc = document;
+    const original = doc.startViewTransition;
+    if (typeof original !== "function") return;
+    doc.startViewTransition = function (...args: Parameters<Document["startViewTransition"]>) {
+      const transition = original.apply(doc, args);
+      // Read once the new page is in place: «back» marks its direction while
+      // the transition is already being prepared (see BackButton).
+      let stamp = navStamp;
+      transition.ready.then(() => { stamp = navStamp; }, () => {});
+      const clear = () => clearDirection(stamp);
+      transition.finished.then(clear, clear);
+      return transition;
+    };
+    return () => {
+      doc.startViewTransition = original;
+    };
+  }, []);
 
   // Intercept link clicks to start the progress bar as early as possible
   useEffect(() => {
@@ -138,6 +202,7 @@ export function NavigationProgress() {
         const absolute = new URL(href, window.location.origin);
         const targetPath = absolute.pathname;
         if (targetPath !== pathname) {
+          markDirection(pathname, targetPath);
           startProgress(absolute.href);
         }
       }
@@ -152,6 +217,30 @@ export function NavigationProgress() {
   // redirects and the OS/browser back button — none of which fire a link click.
   useEffect(() => {
     function handlePopState() {
+      setPushedFrom(null);
+      // The address already changed. The page being left is the last one
+      // rendered, unless React has rendered the step already (it does so inside
+      // its own listener): then it is the one recorded as previous.
+      const rendered = prevRouteRef.current.split("?")[0];
+      const to = window.location.pathname;
+      const leaving = takeExpectedPop();
+      if (leaving) {
+        // The app's own «back» button: it slides (BackButton holds the transition).
+        markDirection(leaving, to);
+      } else {
+        // Back or forward from the system (edge swipe): iOS already animates
+        // it, so no transition of ours on top. The list still reopens in place.
+        unmarkDirection();
+        const from = rendered !== to ? rendered : previousPath() ?? rendered;
+        if (navDirection(from, to) === "back") requestScrollRestore(to);
+      }
+      // Already rendered: its scroll container missed the restore request.
+      const wanted = pendingScroll(window.location.pathname);
+      const main = document.querySelector("main");
+      if (wanted != null && main && rendered === window.location.pathname) {
+        main.scrollTop = wanted;
+        scrollRestored();
+      }
       startProgress(window.location.href);
     }
     window.addEventListener("popstate", handlePopState);
@@ -166,7 +255,14 @@ export function NavigationProgress() {
       const url = args[2];
       if (url != null) {
         const absolute = new URL(url, window.location.href);
+        // How the entry about to exist is reached: pushed from here, or (a
+        // replace to another page) no longer one step after anything known.
+        if (orig === origPush) {
+          if (absolute.href !== window.location.href) setPushedFrom(window.location.pathname);
+        } else if (absolute.pathname !== window.location.pathname) setPushedFrom(null);
         if (absolute.pathname !== window.location.pathname) {
+          // A link click already marked it; router.push/replace arrive only here.
+          if (!runningRef.current) markDirection(window.location.pathname, absolute.pathname);
           startProgress(absolute.href);
         }
       }

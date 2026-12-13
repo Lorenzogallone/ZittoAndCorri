@@ -19,6 +19,7 @@ export function Segmented<K extends string = string>({
   value,
   onChange,
   size = "md",
+  fit = "equal",
   className,
   ariaLabel,
 }: {
@@ -26,6 +27,8 @@ export function Segmented<K extends string = string>({
   value: K;
   onChange?: (key: K) => void;
   size?: "sm" | "md";
+  /** "content": each segment as wide as its label plus an equal share of the space left (long labels are not cut). */
+  fit?: "equal" | "content";
   className?: string;
   ariaLabel?: string;
 }) {
@@ -34,7 +37,8 @@ export function Segmented<K extends string = string>({
       role="tablist"
       aria-label={ariaLabel}
       className={cn(
-        "grid auto-cols-fr grid-flow-col rounded-xl bg-muted p-0.5 font-medium",
+        fit === "content" ? "flex" : "grid auto-cols-fr grid-flow-col",
+        "rounded-xl bg-muted p-0.5 font-medium",
         size === "sm" ? "text-xs" : "text-caption",
         className,
       )}
@@ -43,6 +47,7 @@ export function Segmented<K extends string = string>({
         const active = option.key === value;
         const itemClass = cn(
           "pressable flex min-w-0 items-center justify-center gap-1.5 rounded-lg py-1.5 [--press-scale:0.95]",
+          fit === "content" && "flex-auto",
           size === "sm" ? "px-1.5" : "px-3",
           active ? "bg-card text-foreground shadow-sm" : "text-muted-foreground",
         );
