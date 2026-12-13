@@ -65,7 +65,6 @@
       "deleting": "Deleting...",
       "yes": "Yes, delete"
     },
-    "doneAt": "Done {day} at {time}",
     "autoDone": "It is marked done on its own when the run comes in.",
     "markedByHand": "Marked done by hand",
     "undoMark": "Undo",

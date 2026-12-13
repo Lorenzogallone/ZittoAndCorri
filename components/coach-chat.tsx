@@ -8,7 +8,7 @@ import { intlLocale, type Locale } from "@/i18n/config";
 import { useSearchParams } from "next/navigation";
 import { ChevronDown, ChevronRight, CircleAlert, LoaderCircle, RotateCw, Send, SquarePen } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { TextField } from "@/components/ui/text-field";
+import { placeCaretAtEnd, TextField } from "@/components/ui/text-field";
 import { MarkdownMessage } from "@/components/markdown-message";
 import { RunnerMark } from "@/components/runner-mark";
 import { ProposalCard } from "@/components/plan-proposal-card";
@@ -262,7 +262,10 @@ export function CoachChat({ messages, proposals, ai, analyzingActivities = 0 }: 
   /** Opens the sheet; with `write` the keyboard comes up with it (same tap, as iOS requires). */
   function openSheet(write: boolean) {
     flushSync(() => setIsExpanded(true));
-    if (write) fieldRef.current?.focus();
+    const field = fieldRef.current;
+    if (!write || !field || pending) return;
+    field.focus();
+    placeCaretAtEnd(field);
   }
 
   /** Slides the sheet away from where it is (`from` px below its place), then closes it. */

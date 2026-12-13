@@ -47,7 +47,7 @@ function readText(element: HTMLElement): string {
   return text === "\n" ? "" : text;
 }
 
-function placeCaretAtEnd(element: HTMLElement) {
+export function placeCaretAtEnd(element: HTMLElement) {
   const selection = window.getSelection();
   if (!selection) return;
   const range = document.createRange();

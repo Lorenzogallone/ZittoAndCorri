@@ -24,6 +24,7 @@ import { withProposalExpiry } from "@/lib/plan/proposal-expiry";
 import { romeDay } from "@/lib/local-date";
 import { hasIntervals, withCoachVerdict } from "@/lib/intervals-text";
 import { kmSplits } from "@/lib/metrics/km-splits";
+import { MarkRunSeen } from "@/components/home/seen-run";
 import { ActivityView } from "./activity-view";
 
 /** Downsample a series to at most maxPoints by skipping evenly. */
@@ -228,6 +229,9 @@ export default async function ActivityDetailPage({
     : [];
 
   return (
+    <>
+    {/* Opened: the home stops featuring it as "just done". */}
+    <MarkRunSeen id={activity.id} />
     <ActivityView
       activity={activity}
       gps={gps}
@@ -252,6 +256,7 @@ export default async function ActivityDetailPage({
         meters: plannedMeters({ ...plannedWorkout, workout_steps: workoutStepsOrLegacy(plannedWorkout.workout_steps, plannedWorkout) }),
       } : null}
     />
+    </>
   );
 }
 

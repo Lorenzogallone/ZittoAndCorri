@@ -62,6 +62,10 @@
       }
     }
   },
+  "recentRun": {
+    "analyze": "Analyze the run with the coach",
+    "dismiss": "Hide"
+  },
   "today": {
     "weekdays": {
       "mon": "M",
@@ -84,11 +88,12 @@
     "planRecovery": "Plan recovery",
     "sessionDone": "Done",
     "thisWeek": "This week",
-    "doneToday": "Done today at {time}",
+    "nextOn": "Next · {when}",
+    "details": "Details",
+    "doneAt": "Done {day} at {time}",
     "routeAlt": "Route of the run",
     "coachAnalyzing": "The coach is looking at your run…",
-    "plannedWas": "Planned: {session}",
-    "nextOn": "Next session, {day}"
+    "plannedWas": "Planned: {session}"
   },
   "upcoming": {
     "title": "Coming up",

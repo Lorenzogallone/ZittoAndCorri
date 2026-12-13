@@ -62,6 +62,10 @@
       }
     }
   },
+  "recentRun": {
+    "analyze": "Analizza la corsa con il coach",
+    "dismiss": "Nascondi"
+  },
   "today": {
     "weekdays": {
       "mon": "L",
@@ -84,11 +88,12 @@
     "planRecovery": "Pianifica il recupero",
     "sessionDone": "Fatta",
     "thisWeek": "Questa settimana",
-    "doneToday": "Fatta oggi alle {time}",
+    "nextOn": "Prossima · {when}",
+    "details": "Dettagli",
+    "doneAt": "Fatta {day} alle {time}",
     "routeAlt": "Traccia della corsa",
     "coachAnalyzing": "Il coach sta guardando la corsa…",
-    "plannedWas": "In programma: {session}",
-    "nextOn": "Prossima seduta, {day}"
+    "plannedWas": "In programma: {session}"
   },
   "upcoming": {
     "title": "Poi in programma",

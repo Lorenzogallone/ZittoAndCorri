@@ -23,7 +23,7 @@ import { workoutTypeGuide, workoutHeadline } from "@/lib/workout-guide";
 import { workoutStepsOrLegacy } from "@/lib/workout-steps";
 import { estimateWorkout } from "@/lib/workout-estimate";
 import { plannedMeters } from "@/lib/plan/planned-distance";
-import { addDays, daysBetween, relativeDayLabel, romeDay } from "@/lib/local-date";
+import { addDays, relativeDayLabel, romeDay } from "@/lib/local-date";
 import { adjustStepsForHeat } from "@/lib/metrics/heat";
 import { enduranceBase, goalRaceRange, predictionReference, predictTimeRange } from "@/lib/metrics/race-prediction";
 import { heatForDates } from "@/lib/weather";
@@ -110,16 +110,6 @@ export default async function PlannedWorkoutPage({ params }: Props) {
   // The session and the run that covered it live on the same page: the run's
   // card (route, numbers, the coach's sentence) opens the run itself.
   const doneRun = doneActivity ? await loadDoneRun(supabase, doneActivity) : null;
-  let doneLabel: string | null = null;
-  if (doneActivity) {
-    const day = romeDay(doneActivity.started_at);
-    const label = relativeDayLabel(day, today, locale);
-    doneLabel = t("detail.doneAt", {
-      // «Oggi/Ieri» are capitalised on their own: lower case inside the sentence.
-      day: Math.abs(daysBetween(today, day)) <= 1 ? label.toLowerCase() : label,
-      time: new Date(doneActivity.started_at).toLocaleTimeString(intlLocale(locale), { hour: "numeric", minute: "2-digit", timeZone: "Europe/Rome" }),
-    });
-  }
   // A past session with no run: nothing to tick by hand, the way in is logging the run.
   const missed = !doneActivity && !markedByHand && workout.status !== "skipped" && workout.date < today;
 
@@ -189,7 +179,7 @@ export default async function PlannedWorkoutPage({ params }: Props) {
 
       {doneRun && (
         <div className="-order-1 mb-6 lg:order-none">
-          <RunDoneCard run={doneRun} label={doneLabel ?? undefined} heading={false} />
+          <RunDoneCard run={doneRun} today={today} heading={false} />
         </div>
       )}
       {missed && (

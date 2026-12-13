@@ -65,7 +65,6 @@
       "deleting": "Eliminazione...",
       "yes": "Sì, elimina"
     },
-    "doneAt": "Fatta {day} alle {time}",
     "autoDone": "Si segna fatta da sola quando arriva la corsa.",
     "markedByHand": "Segnata a mano come fatta",
     "undoMark": "Annulla",
