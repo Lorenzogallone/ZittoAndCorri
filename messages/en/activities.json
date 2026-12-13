@@ -118,7 +118,9 @@
       "maxHr": "Max HR",
       "drift": "HR drift",
       "effort": "Effort"
-    }
+    },
+    "planned": "Planned: {session}",
+    "plannedOn": "Planned for {weekday}: {session}"
   },
   "list": {
     "excluded": "excluded",

@@ -5,13 +5,15 @@ import { intlLocale, type Locale } from "@/i18n/config";
 import { cn } from "@/lib/utils";
 import { WorkoutGraph } from "@/components/workout-graph";
 import { DayStateIcon } from "@/components/day-state-icon";
+import { RunDoneCard } from "@/components/home/run-done-card";
+import type { DoneRun } from "@/lib/plan/done-run";
 import { planRecovery } from "@/app/plan/actions";
 import { typeLabel } from "@/lib/activity-meta";
 import { workoutHeadline } from "@/lib/workout-guide";
 import { workoutStepsOrLegacy } from "@/lib/workout-steps";
 import { estimateWorkout } from "@/lib/workout-estimate";
 import { plannedMeters } from "@/lib/plan/planned-distance";
-import { relativeDayLabel } from "@/lib/local-date";
+import { daysBetween, relativeDayLabel } from "@/lib/local-date";
 import { sessionPlacement } from "@/lib/plan/day-sessions";
 import type { DayView } from "@/lib/plan/day-status";
 import type { HeatInfo } from "@/lib/weather";
@@ -36,6 +38,8 @@ interface Props {
   heat: HeatInfo | null;
   week: WeekDay[];
   race: { name: string; date: string } | null;
+  /** Today's run, when nothing is left to do today: it takes the hero and `next` moves below it. */
+  done?: DoneRun | null;
 }
 
 function NextWorkout({ next, today, heat, sessionsThatDay }: Pick<Props, "next" | "today" | "heat" | "sessionsThatDay">) {
@@ -149,16 +153,44 @@ function SameDaySessions({ sessions, sessionsThatDay }: { sessions: Props["sameD
   );
 }
 
+/** After today's run: the session that comes next, one compact row under the hero. */
+function NextUp({ next, today }: { next: PlannedWorkout; today: string }) {
+  const t = useTranslations("home.today");
+  const tl = useTranslations("labels");
+  const locale = useLocale() as Locale;
+  const steps = workoutStepsOrLegacy(next.workout_steps, next);
+  const meters = plannedMeters({ ...next, workout_steps: steps });
+  const seconds = next.target_duration_s ?? estimateWorkout(steps).seconds;
+  const title = [typeLabel(tl, next.type), workoutHeadline(steps, locale) ?? (meters > 0 ? kmText(meters, locale) : null)].filter(Boolean).join(", ");
+  // «Oggi/Domani» come capitalised (they open the hero's label): mid-sentence they
+  // are lower case, while a date keeps the casing of its language (Tuesday, martedì).
+  const label = relativeDayLabel(next.date, today, locale);
+  const day = Math.abs(daysBetween(today, next.date)) <= 1 ? label.toLowerCase() : label;
+  return (
+    <Link href={`/plan/${next.id}`} className="surface flex items-center gap-3 px-4 py-3 transition-transform active:scale-[0.99]">
+      <DayStateIcon state="planned" size="sm" />
+      <div className="min-w-0 flex-1">
+        <p className="truncate text-caption text-muted-foreground">{t("nextOn", { day })}</p>
+        <p className="mt-0.5 truncate text-body font-medium tabular-nums">{title}{seconds ? <span className="font-normal text-muted-foreground"> {Math.round(seconds / 60)} min</span> : null}</p>
+      </div>
+      <ChevronRight size={16} className="shrink-0 text-muted-foreground/60" />
+    </Link>
+  );
+}
+
 /** Home: the next session featured (hero card), the others on the same day and the week. */
-export function TodayCard({ next, sameDay, sessionsThatDay, today, heat, week, race }: Props) {
+export function TodayCard({ next, sameDay, sessionsThatDay, today, heat, week, race, done: doneRun = null }: Props) {
   const t = useTranslations("home.today");
   const locale = useLocale() as Locale;
   const planned = week.flatMap((day) => day.workouts).reduce((sum, workout) => sum + (workout.status === "skipped" ? 0 : plannedMeters(workout)), 0);
   const done = week.flatMap((day) => day.activities).filter((activity) => activity.sport === "running").reduce((sum, activity) => sum + activity.distance_m, 0);
   return (
     <div className="space-y-3">
-      {race ? <RaceCard race={race} next={next} today={today} /> : <NextWorkout next={next} today={today} heat={heat} sessionsThatDay={sessionsThatDay} />}
-      {!race && <SameDaySessions sessions={sameDay} sessionsThatDay={sessionsThatDay} />}
+      {race ? <RaceCard race={race} next={next} today={today} />
+        : doneRun ? <RunDoneCard run={doneRun} />
+          : <NextWorkout next={next} today={today} heat={heat} sessionsThatDay={sessionsThatDay} />}
+      {!race && doneRun && next && <NextUp next={next} today={today} />}
+      {!race && !doneRun && <SameDaySessions sessions={sameDay} sessionsThatDay={sessionsThatDay} />}
 
       <Link href="/plan" className="surface block px-4 py-3 transition-transform active:scale-[0.99]">
         <div className="flex items-baseline justify-between gap-3">

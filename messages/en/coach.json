@@ -28,10 +28,6 @@
     "newChatTitle": "New chat: the coach starts over without the previous conversation",
     "newChatFailed": "Couldn't start a new chat.",
     "newChatDivider": "New chat · {time}",
-    "collapseLabel": "Collapse the chat",
-    "expandLabel": "Expand the chat to full screen",
-    "collapse": "Collapse",
-    "expand": "Expand to full screen",
     "analyzingActivities": "{count, plural, one {Analyzing a new activity…} other {Analyzing # activities…}}",
     "showEarlier": "Show earlier chat",
     "freshTitle": "New chat",
@@ -65,7 +61,13 @@
     "whatAndWhy": "What to do and why",
     "focusOn": "What to focus on",
     "daysChanged": "{count, plural, one {# day} other {# days}}",
-    "openRun": "View run"
+    "openRun": "View run",
+    "dockOpen": "Open the chat with the coach",
+    "dockPlaceholder": "Message the coach…",
+    "dockAnalyzing": "Looking at your run…",
+    "closeLabel": "Close the chat",
+    "dockUnsent": "Message not sent. Open to retry.",
+    "dockProposal": "A plan proposal is waiting for your answer"
   },
   "cost": {
     "promptTokens": "prompt {tokens} tokens",

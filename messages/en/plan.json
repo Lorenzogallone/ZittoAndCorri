@@ -51,16 +51,12 @@
   "detail": {
     "lightened": "eased off",
     "paused": "Paused: restore it from the plan when you feel better.",
-    "doneOn": "Done on {weekday}",
-    "done": "Done",
     "sections": {
       "what": "What to do and why",
       "how": "How the session goes",
       "focus": "What to focus on"
     },
     "typeGuide": "What is a “{type}” session? <read>Read more</read>",
-    "markDone": "Mark as done",
-    "markedDone": "Marked as done · undo",
     "delete": {
       "button": "Delete session",
       "confirm": "Delete this session? This can't be undone.",
@@ -68,6 +64,15 @@
       "error": "Couldn't delete the session. Try again.",
       "deleting": "Deleting...",
       "yes": "Yes, delete"
+    },
+    "doneAt": "Done {day} at {time}",
+    "autoDone": "It is marked done on its own when the run comes in.",
+    "markedByHand": "Marked done by hand",
+    "undoMark": "Undo",
+    "missed": {
+      "title": "No run for this session",
+      "text": "If you ran it without the watch, log it: the session is marked done on its own.",
+      "action": "Log an activity"
     }
   },
   "day": {

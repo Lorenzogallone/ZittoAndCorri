@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Sparkles } from "lucide-react";
+import { RunnerMark } from "@/components/runner-mark";
 import { startEvaluation } from "@/app/activities/ai-actions";
 import type { AiJobStatus } from "@/app/actions/ai-jobs";
 import { Button } from "@/components/ui/button";
@@ -108,7 +108,7 @@ export function ActivityEvaluation({
   return (
     <section id="nota" ref={sectionRef} className="surface scroll-mt-4 p-5">
       <h2 className="mb-3 flex items-center gap-2 text-body font-semibold">
-        <Sparkles size={16} className="text-primary" /> {t("title")}
+        <RunnerMark size={22} cutout="var(--card)" className="-my-1 shrink-0 text-primary" /> {t("title")}
       </h2>
 
       {displayedEvaluation?.summary && !isAnalyzing && (

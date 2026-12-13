@@ -24,7 +24,7 @@ function StepRow({ step, type, compact }: { step: WorkoutStepInput; type?: Worko
     <li className="flex gap-3">
       <span className={cn("mt-1.5 h-2 w-2 shrink-0 rounded-full", tone.dot)} />
       <div className="min-w-0 flex-1">
-        <p className={cn("text-micro font-semibold uppercase tracking-wide", tone.text)}>
+        <p className={cn("text-caption font-semibold", tone.text)}>
           {stepKindLabel(tl, step)}
         </p>
         <p className={cn("font-medium leading-snug", compact ? "text-xs" : "text-sm")}>

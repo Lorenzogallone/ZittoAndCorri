@@ -148,7 +148,7 @@ export function EditActivityForm({ activity }: Props) {
         </div>
 
         <div className="separator my-1" />
-        <p className="text-xs text-muted-foreground uppercase tracking-wider">
+        <p className="text-caption font-medium text-muted-foreground">
           {t("cardioSection")} {isImported && <span className="text-micro lowercase text-muted-foreground">{t("notEditableGpx")}</span>}
         </p>
 

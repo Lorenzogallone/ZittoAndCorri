@@ -124,7 +124,7 @@ function WorkoutDetails({ workout }: { workout: ProposedWorkout }) {
       ].filter(Boolean).join(" · ")}</p>
       {workout.description && (
         <div className="mt-2">
-          <p className="text-micro font-semibold uppercase tracking-wide text-primary">{t("whatAndWhy")}</p>
+          <p className="text-caption font-semibold text-primary">{t("whatAndWhy")}</p>
           <p className="mt-0.5 leading-relaxed">{workout.description}</p>
         </div>
       )}
@@ -133,7 +133,7 @@ function WorkoutDetails({ workout }: { workout: ProposedWorkout }) {
       )}
       {workout.focus && (
         <div className="mt-2">
-          <p className="text-micro font-semibold uppercase tracking-wide text-primary">{t("focusOn")}</p>
+          <p className="text-caption font-semibold text-primary">{t("focusOn")}</p>
           <p className="mt-0.5 leading-relaxed">{workout.focus}</p>
         </div>
       )}
@@ -179,7 +179,7 @@ export function ProposalCard({ proposal: initial, onStatusChange, className = "m
   return (
     <div className={cn(className, "overflow-hidden rounded-2xl border border-primary/20 bg-background/60")}>
       <div className="border-b border-border/60 px-4 py-3">
-        <p className="text-xs font-semibold uppercase tracking-wider text-primary">{t("planChanges")}</p>
+        <p className="text-caption font-semibold text-primary">{t("planChanges")}</p>
         <p className="mt-1 text-sm">{proposal.summary}</p>
       </div>
       <ChangeList proposal={proposal} />

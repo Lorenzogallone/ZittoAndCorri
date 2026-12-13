@@ -83,7 +83,12 @@
     "recoveryText": "I'll set up a few recovery days for you.",
     "planRecovery": "Plan recovery",
     "sessionDone": "Done",
-    "thisWeek": "This week"
+    "thisWeek": "This week",
+    "doneToday": "Done today at {time}",
+    "routeAlt": "Route of the run",
+    "coachAnalyzing": "The coach is looking at your run…",
+    "plannedWas": "Planned: {session}",
+    "nextOn": "Next session, {day}"
   },
   "upcoming": {
     "title": "Coming up",

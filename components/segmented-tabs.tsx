@@ -30,6 +30,7 @@ export function SegmentedTabs({
         <Segmented
           className="mb-4"
           size={tabs.length >= 4 ? "sm" : "md"}
+          fit={tabs.length >= 4 ? "content" : "equal"}
           options={tabs.map(({ key, label }) => ({ key, label }))}
           value={current.key}
           onChange={(key) => {

@@ -118,7 +118,9 @@
       "maxHr": "FC max",
       "drift": "Deriva FC",
       "effort": "Fatica"
-    }
+    },
+    "planned": "In programma: {session}",
+    "plannedOn": "In programma {weekday}: {session}"
   },
   "list": {
     "excluded": "esclusa",

@@ -68,7 +68,7 @@ export function MoveWorkout({ id, date, today }: { id: string; date: string; tod
               )}
               aria-label={current ? t("current", { day }) : t("moveTo", { day })}
             >
-              <span className="text-micro uppercase text-muted-foreground">{label.top}</span>
+              <span className="block text-micro text-muted-foreground first-letter:uppercase">{label.top}</span>
               <span className="font-semibold tabular-nums">{label.day}</span>
             </button>
           );

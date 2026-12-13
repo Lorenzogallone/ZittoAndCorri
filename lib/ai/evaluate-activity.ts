@@ -5,6 +5,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { getAiConfig, type AiConfig } from "@/lib/ai/credentials";
 import { buildAiContext, serializeAiContext } from "@/lib/ai/context-envelope";
 import { activityDetailLine } from "@/lib/ai/context";
+import { shortVerdict } from "@/lib/short-verdict";
 import { buildEvaluationPrompt, evaluationProposalZod, evaluationResponseSchemaZod, evaluationSchema, evaluationWithPlanSchema, type EvaluationProposal } from "@/lib/ai/prompt";
 import { aiErrorMessage, generateAi } from "@/lib/ai/llm";
 import { sumUsage, type AiUsage } from "@/lib/ai/usage";
@@ -293,10 +294,14 @@ async function runActivityEvaluation(
       details: result.details,
       flags: result.flags ?? {},
     };
-    const saveEvaluation = (payload: typeof evaluationPayload & { ai_usage?: AiUsage | null }) => existingEvaluation
+    // The sentence for the home card, kept within its two lines whatever the model wrote.
+    const headline = shortVerdict(result.headline ?? result.summary);
+    const saveEvaluation = (payload: typeof evaluationPayload & { ai_usage?: AiUsage | null; headline?: string | null }) => existingEvaluation
       ? admin.from("evaluations").update(payload).eq("id", existingEvaluation.id)
       : admin.from("evaluations").insert({ user_id: userId, activity_id: activityId, ...payload });
-    let { error: evaluationError } = await saveEvaluation({ ...evaluationPayload, ai_usage: usage });
+    let { error: evaluationError } = await saveEvaluation({ ...evaluationPayload, ai_usage: usage, headline });
+    // Without migration 0035 the home card uses the first sentence of the summary.
+    if (isMissingColumn(evaluationError)) ({ error: evaluationError } = await saveEvaluation({ ...evaluationPayload, ai_usage: usage }));
     // Without migration 0024 the cost stays only on the chat message.
     if (isMissingColumn(evaluationError)) ({ error: evaluationError } = await saveEvaluation(evaluationPayload));
     if (evaluationError) throw evaluationError;

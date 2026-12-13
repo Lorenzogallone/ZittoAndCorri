@@ -89,7 +89,7 @@ export function WorkoutForm({ goals, defaultDate }: Props) {
       )}
 
       <div className="separator my-1" />
-      <p className="text-xs text-muted-foreground uppercase tracking-wider">
+      <p className="text-caption font-medium text-muted-foreground">
         {t("targets")}
       </p>
 

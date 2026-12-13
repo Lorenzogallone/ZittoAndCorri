@@ -36,7 +36,7 @@ mkdirSync(outDir, { recursive: true });
  */
 const SHOTS = [
   { name: "home", path: "/", who: "alex", settle: 1500 },
-  { name: "coach", path: "/", who: "alex", settle: 1500, click: "Expand the chat to full screen" },
+  { name: "coach", path: "/", who: "alex", settle: 1500, click: "Open the chat with the coach" },
   { name: "plan", path: "/plan", who: "alex", settle: 1000 },
   { name: "activity", path: `/activities/${session.showcaseActivityId}`, who: "alex", settle: 5000 },
   { name: "splits", path: `/activities/${session.showcaseActivityId}`, who: "alex", settle: 5000, scrollText: "Km by km" },

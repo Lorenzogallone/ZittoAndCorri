@@ -47,7 +47,7 @@ export function PlanCalendar({ days, month, today, raceDate }: Props) {
 
       <div className="grid grid-cols-7 text-center">
         {WEEKDAYS.map((d) => (
-          <span key={d} className="py-1 text-micro font-medium uppercase text-muted-foreground">{t(`weekdays.${d}`)}</span>
+          <span key={d} className="py-1 text-micro font-medium text-muted-foreground">{t(`weekdays.${d}`)}</span>
         ))}
       </div>
 

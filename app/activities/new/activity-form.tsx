@@ -135,7 +135,7 @@ function ManualForm() {
       </div>
 
       <div className="separator my-1" />
-      <p className="text-xs text-muted-foreground uppercase tracking-wider">{t("manual.optional")}</p>
+      <p className="text-caption font-medium text-muted-foreground">{t("manual.optional")}</p>
 
       <div className="grid grid-cols-2 gap-3">
         <div className="grid gap-2.5">
@@ -358,7 +358,7 @@ function GpxReviewForm({ initialData, onCancel }: GpxReviewFormProps) {
       </div>
 
       <div className="separator my-1" />
-      <p className="text-xs text-muted-foreground uppercase tracking-wider">{t("review.cardioSection")}</p>
+      <p className="text-caption font-medium text-muted-foreground">{t("review.cardioSection")}</p>
 
       <div className="grid grid-cols-2 gap-3">
         <div className="grid gap-2.5">

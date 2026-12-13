@@ -1,3 +1,4 @@
+import { ViewTransition } from "react";
 import { TabBar } from "@/components/tab-bar";
 import { BackButton } from "@/components/back-button";
 import { SideNav } from "@/components/side-nav";
@@ -55,9 +56,14 @@ export function AppShell({
         </header>
       )}
 
-      {/* The scrolling container: pull down from the top to reload. */}
-      <PullToRefresh className="min-h-0 flex-1 overflow-y-auto scroll-touch">
-        <div className={cn("animate-enter mx-auto h-full w-full max-w-lg px-5 pt-3 lg:px-10", width, fill ? "pb-2 lg:pb-6 lg:pt-6" : "pb-8 lg:pb-12 lg:pt-8")}>
+      {/* The scrolling container: pull down from the top to reload. It is the
+          one piece that moves when the page changes («page» in globals.css):
+          bars and safe areas stay still. Opaque, so a page sliding in covers
+          the one underneath. `page-enter`: its own entrance only where no
+          transition brought it in (see globals.css). */}
+      <ViewTransition name="page">
+      <PullToRefresh className="min-h-0 flex-1 overflow-y-auto bg-background scroll-touch">
+        <div className={cn("page-enter mx-auto h-full w-full max-w-lg px-5 pt-3 lg:px-10", width, fill ? "pb-2 lg:pb-6 lg:pt-6" : "pb-8 lg:pb-12 lg:pt-8")}>
           {title && (
             <div className="mb-5 flex items-center justify-between gap-3 pt-2">
               <h1 className="font-display text-display font-bold tracking-tight">{title}</h1>
@@ -67,6 +73,7 @@ export function AppShell({
           {children}
         </div>
       </PullToRefresh>
+      </ViewTransition>
 
       {!hideTabBar && <TabBar />}
     </div>

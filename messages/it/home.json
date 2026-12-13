@@ -83,7 +83,12 @@
     "recoveryText": "Ti preparo qualche giorno di recupero.",
     "planRecovery": "Pianifica il recupero",
     "sessionDone": "Fatta",
-    "thisWeek": "Questa settimana"
+    "thisWeek": "Questa settimana",
+    "doneToday": "Fatta oggi alle {time}",
+    "routeAlt": "Traccia della corsa",
+    "coachAnalyzing": "Il coach sta guardando la corsa…",
+    "plannedWas": "In programma: {session}",
+    "nextOn": "Prossima seduta, {day}"
   },
   "upcoming": {
     "title": "Poi in programma",
