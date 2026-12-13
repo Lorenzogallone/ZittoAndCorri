@@ -36,10 +36,8 @@ let navStamp = 0;
 
 /** Marks the direction of the navigation about to start. */
 function markDirection(from: string, to: string) {
-  const direction = navDirection(from, to);
   navStamp += 1;
-  document.documentElement.dataset.nav = direction;
-  if (direction === "back") requestScrollRestore(to);
+  document.documentElement.dataset.nav = navDirection(from, to);
 }
 
 /**
@@ -224,24 +222,35 @@ export function NavigationProgress() {
       const rendered = prevRouteRef.current.split("?")[0];
       const to = window.location.pathname;
       const leaving = takeExpectedPop();
+      // The page being left: named by the «back» button, else the last one
+      // rendered, else (React already rendered the step) the one recorded as
+      // previous. A jump to an anchor of the same page (#nota) also lands in
+      // this handler; it is stopped by the check before startProgress below.
+      const from = leaving ?? (rendered !== to ? rendered : previousPath() ?? rendered);
+      if (from === to) return;
       if (leaving) {
         // The app's own «back» button: it slides (BackButton holds the transition).
         markDirection(leaving, to);
       } else {
         // Back or forward from the system (edge swipe): iOS already animates
-        // it, so no transition of ours on top. The list still reopens in place.
+        // it, so no transition of ours on top.
         unmarkDirection();
-        const from = rendered !== to ? rendered : previousPath() ?? rendered;
-        if (navDirection(from, to) === "back") requestScrollRestore(to);
       }
+      // Only a real step back in history reopens a page where it was left
+      // (a link that merely leads «up» starts from the top, like any link).
+      if (navDirection(from, to) === "back") requestScrollRestore(to);
       // Already rendered: its scroll container missed the restore request.
-      const wanted = pendingScroll(window.location.pathname);
+      const wanted = pendingScroll(to);
       const main = document.querySelector("main");
-      if (wanted != null && main && rendered === window.location.pathname) {
+      if (wanted != null && main && rendered === to) {
         main.scrollTop = wanted;
         scrollRestored();
       }
-      startProgress(window.location.href);
+      // The bar (and, in the installed app, the watchdog that reloads a stuck
+      // navigation) only while the page is still to come. On the iPhone React
+      // has already rendered it by now: starting here would never end, and six
+      // seconds later the watchdog reloaded a page that was fine.
+      if (rendered !== to) startProgress(window.location.href);
     }
     window.addEventListener("popstate", handlePopState);
 

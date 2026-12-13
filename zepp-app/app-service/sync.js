@@ -1,10 +1,14 @@
 // "Single execution" service woken by the daily alarms and by the system
 // sleep event. The system kills it after 600 ms and grants no timers: no BLE,
 // no zml, no async code here. It collects, enqueues and exits; the send
-// happens when the page is opened. At wake-up it also asks the system to open
-// the page, which sends the queue and closes itself.
+// happens when the page is opened (by hand, or by the daily alarm that
+// shared/schedule.js points at the page).
+//
+// Only modules a service is documented to have: 1.0.12 imported @zos/alarm
+// here to open the page after the wake-up capture, and from that version on
+// no capture reached the server (alarms included). The alarm that opens the
+// page is now set from the app, never from this file.
 import { exit } from "@zos/app-service"
-import { set as setAlarm } from "@zos/alarm"
 import { Sleep } from "@zos/sensor"
 import { collectHealthPayload } from "../shared/collect"
 import {
@@ -13,12 +17,8 @@ import {
   getLastWakeCaptureDate,
   getScheduleHours,
   setLastCapture,
-  setAutoSyncRequest,
   setLastWakeCaptureDate,
 } from "../shared/storage"
-
-const PAGE = "page/index"
-const TEST_PARAM = "test=open"
 
 const SLEEP_EVENT = "os.health.sleep_status"
 
@@ -68,36 +68,16 @@ function sleepingStatus() {
   }
 }
 
-// Untested path: a one-shot alarm pointing at the page is the documented way
-// to open a Mini Program from a background service. The outcome is recorded
-// and shown in the phone settings.
-function openPageToSend(now, source) {
-  const request = { at: now.toISOString(), source, method: "none" }
-  try {
-    const id = setAlarm({ url: PAGE, delay: 3, param: "autosync" })
-    if (id > 0) request.method = "alarm"
-    else request.error = `alarm id ${id}`
-  } catch (error) {
-    request.error = String(error)
-  }
-  setAutoSyncRequest(request)
-}
-
 AppService({
   onInit(param) {
     try {
       if (!getIntegrationEnabled()) return
       const now = new Date()
-      // Test from the phone settings: only try the automatic opening.
-      if (String(param || "").includes(TEST_PARAM)) {
-        openPageToSend(now, "test")
-        return
-      }
       const { trigger, wake } = readTrigger(param, now)
       if (wake) {
         if (!shouldCaptureWake(now)) return
         // A change towards sleep (back to sleep after a short wake): wait for
-        // the real wake-up, so the screen does not light up at night.
+        // the real wake-up, so the night is captured whole.
         if (sleepingStatus() === 1) return
         setLastWakeCaptureDate(localDate(now))
       }
@@ -108,7 +88,6 @@ AppService({
         source: wake ? "wake" : "alarm",
         param: String(param || "").slice(0, 120),
       })
-      if (wake) openPageToSend(now, "wake")
     } catch (error) {
       console.log("Zepp capture failed", String(error))
     } finally {

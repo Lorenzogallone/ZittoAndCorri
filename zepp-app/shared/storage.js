@@ -115,8 +115,8 @@ export function setLastWakeCaptureDate(value) {
   storage.setItem("last_wake_capture_date", value)
 }
 
-// Set by the wake-up capture right before it asks the system to open the page:
-// the page then knows it was opened automatically and closes itself when done.
+// An automatic opening of the page (the daily alarm, or the test from the phone
+// settings): the page knows it was not opened by hand and closes itself when done.
 export function setAutoSyncRequest(value) {
   storage.setItem("auto_sync_request", value)
 }
@@ -131,10 +131,13 @@ export function markAutoSyncOpened(signal) {
   if (request) storage.setItem("auto_sync_request", { ...request, openedAt: new Date().toISOString(), signal })
 }
 
-// app.js onCreate saw the "autosync" launch parameter of the alarm.
-export function noteAutoSyncParam() {
+// app.js onCreate saw the "autosync" launch parameter of an alarm: the test
+// has a request waiting; the daily alarm starts a new one.
+export function noteAutoSyncOpening() {
+  const now = new Date().toISOString()
   const request = getAutoSyncRequest()
-  if (request && !request.openedAt) storage.setItem("auto_sync_request", { ...request, paramSeenAt: new Date().toISOString() })
+  const waiting = request && !request.openedAt ? request : { at: now, source: "daily", method: "alarm" }
+  storage.setItem("auto_sync_request", { ...waiting, paramSeenAt: now })
 }
 
 // What the phone settings show about the watch: queue, captures, auto-open.

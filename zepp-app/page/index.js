@@ -15,13 +15,14 @@ import {
   getPendingSyncs,
   getScheduleHours,
   markAutoSyncOpened,
+  setAutoSyncRequest,
   setIntegrationEnabled,
   setScheduleHours,
   watchState,
 } from "../shared/storage"
 import { cancelDailySyncs, scheduleDailySyncs } from "../shared/schedule"
 
-// An automatic opening (wake-up) closes itself this long after the send, or
+// An automatic opening (the daily alarm) closes itself this long after the send, or
 // after AUTO_LIMIT_MS whatever happens. Any tap cancels the automatic exit.
 const AUTO_CLOSE_DELAY_MS = 4000
 const AUTO_LIMIT_MS = 45000
@@ -160,19 +161,22 @@ Page(
       this.state.autoTimer = setTimeout(() => this.closeIfAuto(), AUTO_CLOSE_DELAY_MS)
     },
 
-    // Test from the phone settings: the page closes, a background service
-    // starts in TEST_ALARM_DELAY_S seconds and asks the system to reopen it,
-    // exactly like the wake-up capture does (without capturing).
+    // Test from the phone settings: the page closes and an alarm reopens it in
+    // TEST_ALARM_DELAY_S seconds, exactly like the daily one does every morning.
     testAutoOpen() {
       this.cancelAutoClose()
+      const request = { at: new Date().toISOString(), source: "test", method: "none" }
       try {
-        const id = setAlarm({ url: "app-service/sync", delay: TEST_ALARM_DELAY_S, param: "test=open" })
+        const id = setAlarm({ url: "page/index", delay: TEST_ALARM_DELAY_S, param: "autosync" })
         if (!(id > 0)) throw new Error(`alarm id ${id}`)
+        request.method = "alarm"
+        setAutoSyncRequest(request)
       } catch (error) {
+        setAutoSyncRequest({ ...request, error: String(error) })
         this.update(`Prova non avviata:\n${String(error)}`)
         return
       }
-      this.update("Prova: chiudo, si riapre tra circa 20 s")
+      this.update("Prova: chiudo, si riapre tra circa 15 s")
       setTimeout(() => {
         try { exit() } catch {}
       }, 2000)

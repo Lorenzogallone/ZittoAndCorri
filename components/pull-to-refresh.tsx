@@ -8,6 +8,7 @@ import { cn } from "@/lib/utils";
 import { tap } from "@/lib/haptics";
 import { refreshMessage, useAppRefresh } from "@/lib/use-app-refresh";
 import { pendingScroll, rememberScroll, scrollRestored } from "@/lib/nav-history";
+import { clientLog } from "@/lib/clientlog";
 
 /** Distance (after resistance) beyond which, on release, it reloads. */
 const THRESHOLD = 72;
@@ -71,7 +72,57 @@ export function PullToRefresh({ className, children }: { className?: string; chi
       main.scrollTop = wanted;
       scrollRestored();
     }
-    const onScroll = () => rememberScroll(pathname, main.scrollTop);
+    // Diagnostics (installed app only, see lib/clientlog): once per page, what
+    // the end of the scroll looks like on the device. `emptyBelow` is the
+    // space left under the last piece of content; `docScrollY` and the visual
+    // viewport tell whether the whole app, not this container, has moved.
+    let reported = false;
+    const reportEnd = () => {
+      if (reported || main.scrollTop + main.clientHeight < main.scrollHeight - 2) return;
+      reported = true;
+      const content = contentRef.current?.firstElementChild?.lastElementChild;
+      const mainBox = main.getBoundingClientRect();
+      // The element that reaches lowest (the one that sets the end of the
+      // scroll) and the lowest one that shows text: when they are far apart,
+      // the first is what adds empty space under the last card.
+      let lowest: Element | null = null;
+      let lowestBottom = -Infinity;
+      let lastText: Element | null = null;
+      let lastTextBottom = -Infinity;
+      for (const element of contentRef.current?.querySelectorAll("*") ?? []) {
+        const box = element.getBoundingClientRect();
+        if (box.width === 0 && box.height === 0) continue;
+        if (box.bottom >= lowestBottom) {
+          lowestBottom = box.bottom;
+          lowest = element;
+        }
+        if (element.children.length === 0 && element.textContent?.trim() && box.bottom > lastTextBottom) {
+          lastTextBottom = box.bottom;
+          lastText = element;
+        }
+      }
+      const describe = (element: Element | null) => element
+        ? `${element.tagName.toLowerCase()}.${String(element.getAttribute("class") ?? "").slice(0, 60)} h=${Math.round(element.getBoundingClientRect().height)}`
+        : null;
+      clientLog("scroll:end", {
+        scrollTop: Math.round(main.scrollTop),
+        scrollHeight: main.scrollHeight,
+        clientHeight: main.clientHeight,
+        emptyBelow: content ? Math.round(mainBox.bottom - content.getBoundingClientRect().bottom) : null,
+        lowest: describe(lowest),
+        lowestBelowMain: Math.round(lowestBottom - mainBox.bottom),
+        lastText: describe(lastText),
+        lastTextAboveMainBottom: Math.round(mainBox.bottom - lastTextBottom),
+        mainBottom: Math.round(mainBox.bottom),
+        innerHeight: window.innerHeight,
+        visualViewport: window.visualViewport ? [Math.round(window.visualViewport.height), Math.round(window.visualViewport.offsetTop)] : null,
+        docScrollY: Math.round(window.scrollY),
+      });
+    };
+    const onScroll = () => {
+      rememberScroll(pathname, main.scrollTop);
+      reportEnd();
+    };
     main.addEventListener("scroll", onScroll, { passive: true });
     return () => main.removeEventListener("scroll", onScroll);
   }, [pathname]);

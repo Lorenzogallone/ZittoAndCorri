@@ -230,7 +230,9 @@ function statusCard({ lastSync, lastError, watch }) {
 
 function scheduleCard({ morning, evening, watch }) {
   const autoOpen = watch?.lastAutoOpen
-  let autoNote = "L'orologio apre Zitto e Corri per qualche secondo, invia i dati della notte e la richiude da solo."
+  // The page opens by itself five minutes after the morning capture (SEND_MINUTE on the watch).
+  const sendAt = /^\d{1,2}:00$/.test(String(morning)) ? String(morning).replace(":00", ":05") : "Dopo la mattina"
+  let autoNote = "L'orologio apre Zitto e Corri per qualche secondo, invia tutto quello che è in attesa e la richiude da solo."
   if (autoOpen?.at) {
     const what = autoOpen.source === "test" ? "Ultima prova" : "Ultima volta"
     autoNote += autoOpen.openedAt
@@ -240,9 +242,9 @@ function scheduleCard({ morning, evening, watch }) {
   return card([
     heading("Quando si sincronizza"),
     body("L'orologio salva i tuoi dati in un riepilogo anche ad app chiusa. Per arrivare a ZittoAndCorri il riepilogo passa dal telefono via Bluetooth, e questo avviene solo con l'app aperta sull'orologio.", { margin: "0 0 6px" }),
-    line("Al risveglio", autoNote),
     line(morning, "Salva un riepilogo della mattina."),
-    line(evening, "Salva il riepilogo della giornata. Parte al prossimo invio (di solito al risveglio)."),
+    line(sendAt, autoNote),
+    line(evening, "Salva il riepilogo della giornata. Parte con l'invio della mattina dopo."),
     line("App aperta", "Ogni volta che apri Zitto e Corri o tocchi il widget Oggi, invia tutto quello che è in attesa.", true),
     body(`Coda: i riepiloghi non ancora inviati aspettano sull'orologio, fino a ${QUEUE_MAX}. Oltre, i più vecchi vengono scartati.`, { margin: "10px 0 0", fontSize: "12px" }),
   ])
@@ -360,7 +362,7 @@ function technicalCard(storage, show) {
         style: BUTTON,
         onClick: () => action(storage, "test_open_action"),
       }),
-      body("Con Zitto e Corri aperta sull'orologio: l'app si chiude e dopo circa 20 secondi dovrebbe riaprirsi da sola, come al risveglio. Se non si riapre, l'apertura automatica non funziona su questo orologio.", { fontSize: "12px", margin: "8px 0 0" }),
+      body("Con Zitto e Corri aperta sull'orologio: l'app si chiude e dopo circa 15 secondi dovrebbe riaprirsi da sola, come ogni mattina. Se non si riapre, l'apertura automatica non funziona su questo orologio.", { fontSize: "12px", margin: "8px 0 0" }),
     )
   }
   const pairHandled = pairRequestedAt && storage.getItem("pair_handled") === pairRequestedAt

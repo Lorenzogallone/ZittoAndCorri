@@ -1,7 +1,7 @@
 # Zitto e Corri for Zepp OS
 
 This directory contains the Zepp OS companion for Zitto e Corri (version
-1.0.12, version code 13). It runs on an Amazfit Balance 2 or Active 3 Premium and
+1.0.13, version code 14). It runs on an Amazfit Balance 2 or Active 3 Premium and
 sends health summaries to the main PWA through the Zepp phone app. On watches
 that support it, it also adds a **Today** widget with the planned workout and
 readiness.
@@ -100,30 +100,38 @@ Queued summaries are sent when:
   not empty, it is flushed automatically);
 - the Today widget is tapped (it opens the app page);
 - **Sync now** is selected on the watch or in the Zepp phone settings;
-- the watch wakes up (since 1.0.12, see below).
+- the daily alarm opens the page, five minutes after the morning capture (since 1.0.13, see below).
 
 The page shows the last successful send, the number of queued summaries and
 the readiness (or the next capture time).
 
-### Automatic opening at wake-up (1.0.12, to be verified on the watch)
+### Automatic opening every morning (1.0.13, to be verified on the watch)
 
-After the wake-up capture, the App Service asks the system to open the page
-with a one-shot alarm pointing at `page/index` (3 s delay, parameter
-`autosync`) and records the attempt (`auto_sync_request`). It skips both the
-capture and the opening when `Sleep.getSleepingStatus()` says the wearer is
-asleep (a short wake followed by sleep), so the screen does not light up at
-night; the real wake-up captures later.
+`shared/schedule.js` sets a third daily alarm, on the page itself
+(`page/index`, parameter `autosync`), five minutes after the morning capture.
+The alarm is set from the app (`app.js` and the page), where `@zos/alarm` is
+available.
 
 A page opened this way keeps the screen on, sends the queue, refreshes the plan
 and closes itself 4 s later (45 s at most); any tap cancels the automatic
-close. It is recognised by the `autosync` parameter seen in `app.js` or, failing
-that, by a request less than 60 s old.
+close. It is recognised by the `autosync` parameter seen in `app.js`.
 
-Whether Zepp OS lets a background service open a page is not documented
-clearly. To check it without waiting for the morning: open the app on the
-watch, then in the phone settings enable **Mostra dettagli tecnici** and tap
-**Prova l'apertura automatica**. The page sets a 15 s alarm on the App Service
-and closes; the service then requests the opening exactly as at wake-up. The
+**Why not from the App Service.** 1.0.12 imported `@zos/alarm` in
+`app-service/sync.js` to open the page right after the wake-up capture. From
+that version on no capture reached the server at all, scheduled ones included
+(only manual sends arrived). The Zepp OS documentation lists the modules a
+service may use and `@zos/alarm` is not among them, and says a service has no
+way to show a view other than a system notification. The service is back to
+capture only.
+
+The wake-up capture stays: on the sleep event the service captures once per
+morning, and skips it while `Sleep.getSleepingStatus()` says the wearer is
+still asleep.
+
+Whether an alarm can open the page with the screen off is still to be checked
+on the watch. Without waiting for the morning: open the app on the watch, then
+in the phone settings enable **Mostra dettagli tecnici** and tap **Prova
+l'apertura automatica**. The page sets a 15 s alarm on itself and closes; the
 settings show the outcome ("Ultima prova … riuscita" or "l'app non si è
 aperta").
 
