@@ -31,6 +31,8 @@ interface ActivityMapClientProps {
   introMs?: number;
   /** The map is loaded and about to show. */
   onReady?: () => void;
+  /** The drawing has reached the end (or was cut short by a choice): it is not played again. */
+  onIntroEnd?: () => void;
 }
 
 /** The map fades in over the preview (300 ms): the drawing starts when it is fully there. */
@@ -83,7 +85,7 @@ function MapCredits() {
   );
 }
 
-export default function ActivityMapClient({ gpsSeries, embedded = false, onFail, parts = null, selected = null, cursor = null, introMs = 0, onReady }: ActivityMapClientProps) {
+export default function ActivityMapClient({ gpsSeries, embedded = false, onFail, parts = null, selected = null, cursor = null, introMs = 0, onReady, onIntroEnd }: ActivityMapClientProps) {
   const t = useTranslations("activities.map");
   const touchHelp = t("touchHelp");
   const windowsHelp = t("windowsHelp");
@@ -100,9 +102,9 @@ export default function ActivityMapClient({ gpsSeries, embedded = false, onFail,
   const endIntroRef = useRef<(() => void) | null>(null);
   // Read when the map loads, never a reason to build it again: this card
   // re-renders on every move of the chart cursor.
-  const latest = useRef({ introMs, onReady, parts });
+  const latest = useRef({ introMs, onReady, onIntroEnd, parts });
   useEffect(() => {
-    latest.current = { introMs, onReady, parts };
+    latest.current = { introMs, onReady, onIntroEnd, parts };
   });
 
   useEffect(() => {
@@ -305,6 +307,7 @@ export default function ActivityMapClient({ gpsSeries, embedded = false, onFail,
           );
         }
         setRevealed(true);
+        latest.current.onIntroEnd?.();
       };
       endIntroRef.current = () => finish(false);
 

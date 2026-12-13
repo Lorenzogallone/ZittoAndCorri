@@ -25,8 +25,8 @@ const H = 236;
 const DRAW_TIME = 3;
 /** The preview's own drawing starts this long after it takes over (seconds). */
 const DRAW_DELAY = 0.2;
-/** The page slides in first: the map starts loading when it has landed (ms). */
-const MAP_AFTER = 320;
+/** The page slides in first (420 ms): the map starts loading when it has landed (ms). */
+const MAP_AFTER = 460;
 /** How long the drawing waits for the map before the preview draws it instead (ms). */
 const MAP_WAIT = 4000;
 
@@ -38,9 +38,12 @@ const MAP_WAIT = 4000;
  */
 type Drawing = "wait" | "map" | "preview";
 
-function useDrawing() {
+function useDrawing(failed: boolean) {
   const [drawing, setDrawing] = useState<Drawing>("wait");
   const [settled, setSettled] = useState(false);
+  // The route is drawn once per visit: after that it is simply there, whatever
+  // happens to the map later (a lost WebGL context, a rebuild after a refresh).
+  const [over, setOver] = useState(false);
   useEffect(() => {
     const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const settle = setTimeout(() => setSettled(true), still ? 0 : MAP_AFTER);
@@ -50,10 +53,18 @@ function useDrawing() {
       clearTimeout(giveUp);
     };
   }, []);
+  // A map that gives up leaves the drawing to the preview, whenever it happens.
+  const mode: Drawing = failed ? "preview" : drawing;
+  useEffect(() => {
+    if (mode !== "preview" || over) return;
+    const timer = setTimeout(() => setOver(true), (DRAW_DELAY + DRAW_TIME) * 1000 + 300);
+    return () => clearTimeout(timer);
+  }, [mode, over]);
   // Stable: the map is rebuilt when its callbacks change, and this card
   // re-renders on every move of the chart cursor.
   const onMapReady = useCallback(() => setDrawing((now) => (now === "wait" ? "map" : now)), []);
-  return { drawing, settled, onMapReady };
+  const onIntroEnd = useCallback(() => setOver(true), []);
+  return { mode, over, settled, onMapReady, onIntroEnd };
 }
 
 /** Mounts the WebGL map when the box is near the screen. */
@@ -83,9 +94,7 @@ export function RoutePreview({ gps, className }: { gps: GpsPoint[]; className?: 
   const tl = useTranslations("labels");
   const [ref, near] = useNearViewport<HTMLDivElement>();
   const [failed, setFailed] = useState(false);
-  const { drawing, settled, onMapReady } = useDrawing();
-  // A map that gives up leaves the drawing to the preview, whenever it happens.
-  const mode: Drawing = failed ? "preview" : drawing;
+  const { mode, over, settled, onMapReady, onIntroEnd } = useDrawing(failed);
   const maskId = useId();
   const onFail = useCallback(() => setFailed(true), []);
   const { segments: spans, selected } = useSegmentSelection();
@@ -166,12 +175,11 @@ export function RoutePreview({ gps, className }: { gps: GpsPoint[]; className?: 
               strokeWidth={16}
               strokeLinecap="round"
               strokeLinejoin="round"
-              className={mode === "preview" ? "trace-draw" : "trace-wait"}
+              className={over ? undefined : mode === "preview" ? "trace-draw" : "trace-wait"}
             />
           </mask>
         </defs>
-        {/* The whole route, faint, from the first frame: the shape of the run before its colours. */}
-        <path d={outline} fill="none" stroke="var(--foreground)" strokeOpacity={0.1} strokeWidth={4} strokeLinecap="round" strokeLinejoin="round" />
+        {/* Nothing of the route shows ahead of the dot: the trail appears only where it has passed. */}
         <g mask={`url(#${maskId})`}>
         {/* Border in the card colour: the route stands out on the plain background. */}
         <path d={outline} fill="none" stroke="var(--card)" strokeOpacity={0.85} strokeWidth={7} strokeLinecap="round" strokeLinejoin="round" />
@@ -194,13 +202,16 @@ export function RoutePreview({ gps, className }: { gps: GpsPoint[]; className?: 
           </g>
         ))}
         </g>
-        <circle cx={startX} cy={startY} r={5} fill="#10b981" stroke="var(--card)" strokeWidth={2} />
-        {mode === "preview" && (
+        {/* While the map loads the frame stays empty: its start point would sit elsewhere. */}
+        {(over || mode === "preview") && (
           <>
-            <circle cx={endX} cy={endY} r={5} fill="var(--foreground)" stroke="var(--card)" strokeWidth={2} className="trace-end" />
-            {/* The dot that leads the line, gone once it reaches the end. */}
-            <circle r={5.5} fill="var(--foreground)" stroke="var(--card)" strokeWidth={2.5} className="trace-head" style={{ offsetPath: `path("${outline}")` }} />
+            <circle cx={startX} cy={startY} r={5} fill="#10b981" stroke="var(--card)" strokeWidth={2} />
+            <circle cx={endX} cy={endY} r={5} fill="var(--foreground)" stroke="var(--card)" strokeWidth={2} className={over ? undefined : "trace-end"} />
           </>
+        )}
+        {/* The dot that leads the line, gone once it reaches the end. */}
+        {mode === "preview" && !over && (
+          <circle r={5.5} fill="var(--foreground)" stroke="var(--card)" strokeWidth={2.5} className="trace-head" style={{ offsetPath: `path("${outline}")` }} />
         )}
         {cursorIndex != null && (
           <circle cx={points[cursorIndex][0]} cy={points[cursorIndex][1]} r={6} fill="var(--viz-2)" stroke="var(--card)" strokeWidth={2.5} />
@@ -212,7 +223,8 @@ export function RoutePreview({ gps, className }: { gps: GpsPoint[]; className?: 
           embedded
           onFail={onFail}
           onReady={onMapReady}
-          introMs={mode === "preview" ? 0 : DRAW_TIME * 1000}
+          onIntroEnd={onIntroEnd}
+          introMs={over || mode === "preview" ? 0 : DRAW_TIME * 1000}
           parts={parts}
           selected={selected}
           cursor={cursorIndex == null ? null : [gps[cursorIndex].lon, gps[cursorIndex].lat]}
