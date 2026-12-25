@@ -102,7 +102,7 @@ export function RoutePreview({ gps, className }: { gps: GpsPoint[]; className?: 
   // With intervals the route takes the segment colours (like the card),
   // otherwise the pace colours. A segment chosen in the card stays in front.
   const parts = useMemo<Array<RoutePart & { tone: ToneKey }> | null>(() => {
-    if (!spans.some((segment) => segment.kind === "work")) return null;
+    if (!spans.some((segment) => segment.kind === "work" || segment.kind === "descent")) return null;
     return spans.map((segment) => {
       const key = segmentToneKey(segment);
       return { index: segment.index, start: segment.start, end: segment.end, color: TONES[key].hex, tone: key };

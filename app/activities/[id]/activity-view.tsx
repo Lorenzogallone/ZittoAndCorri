@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { useLocale, useTranslations } from "next-intl";
-import { CalendarCheck, ChevronRight, Flame, Footprints, Gauge, Heart, HeartPulse, Mountain, Timer, TrendingUp, Trophy, type LucideIcon } from "lucide-react";
+import { CalendarCheck, ChevronRight, Flame, Footprints, Gauge, Heart, HeartPulse, Mountain, MountainSnow, MoveDownRight, Snowflake, Timer, TrendingUp, Trophy, type LucideIcon } from "lucide-react";
 import { intlLocale, type Locale } from "@/i18n/config";
 import { AppShell } from "@/components/app-shell";
 import { ProposalCard } from "@/components/plan-proposal-card";
@@ -15,6 +15,8 @@ import { ZonesBar } from "@/components/activity/zones-bar";
 import { IntervalsCard } from "@/components/activity/intervals-card";
 import { KmSplitsCard } from "@/components/activity/km-splits-card";
 import type { KmAnalysis } from "@/lib/metrics/km-splits";
+import { SkiCard } from "@/components/activity/ski-card";
+import type { SkiAnalysis } from "@/lib/metrics/ski";
 import { ExcludedBanner } from "@/components/activity/excluded-banner";
 import { Stat } from "@/components/stat";
 import { hasIntervals } from "@/lib/intervals-text";
@@ -44,6 +46,8 @@ export interface ActivityViewProps {
   intervals: IntervalAnalysis | null;
   /** Continuous run km by km (when there are no repeats). */
   km?: KmAnalysis | null;
+  /** Ski day: descents, lifts and stops. Replaces the numbers made for running. */
+  ski?: SkiAnalysis | null;
   /** Repeat segments (or km) over time: highlighted in chart and map. */
   segments?: SegmentSpan[];
   evaluation: Pick<Evaluation, "summary" | "details" | "created_at" | "ai_usage"> | null;
@@ -72,7 +76,21 @@ export function ActivityView(props: ActivityViewProps) {
     minute: "2-digit",
     timeZone: "Europe/Rome",
   });
-  const stats = [
+  const ski = props.ski?.summary ?? null;
+  const number = (value: number) => Math.round(value).toLocaleString(intlLocale(locale));
+  const skiStats = ski && [
+    { label: t("ski.stats.vertical"), value: number(ski.descent_vertical_m), unit: "m", icon: MoveDownRight },
+    { label: t("ski.stats.descents"), value: `${ski.descents}`, icon: Snowflake },
+    { label: t("ski.stats.topSpeed"), value: number(ski.max_kmh), unit: "km/h", icon: Gauge },
+    ski.climb_vertical_m > 0 ? { label: t("ski.stats.climbed"), value: number(ski.climb_vertical_m), unit: "m", icon: Mountain } : null,
+    activity.avg_hr != null ? { label: t("detail.stats.avgHr"), value: `${activity.avg_hr}`, unit: "bpm", icon: Heart } : null,
+    activity.max_hr != null ? { label: t("detail.stats.maxHr"), value: `${activity.max_hr}`, unit: "bpm", icon: HeartPulse } : null,
+    { label: t("ski.stats.topAltitude"), value: number(ski.max_altitude_m), unit: "m", icon: MountainSnow },
+    activity.rpe != null ? { label: t("detail.stats.effort"), value: `${activity.rpe}/10`, icon: Flame } : null,
+  ];
+  // With lifts the watch's distance counts them too: the headline is what was skied.
+  const headlineMeters = ski && ski.lifts > 0 ? ski.descent_distance_m : activity.distance_m;
+  const stats = (skiStats ?? [
     { label: t("detail.stats.time"), value: formatDuration(duration), icon: Timer },
     isRun && activity.avg_pace_s_km != null ? { label: t("detail.stats.pace"), value: formatPace(activity.avg_pace_s_km).replace("/km", ""), unit: "/km", icon: Gauge } : null,
     activity.avg_hr != null ? { label: t("detail.stats.avgHr"), value: `${activity.avg_hr}`, unit: "bpm", icon: Heart } : null,
@@ -81,12 +99,13 @@ export function ActivityView(props: ActivityViewProps) {
     activity.max_hr != null ? { label: t("detail.stats.maxHr"), value: `${activity.max_hr}`, unit: "bpm", icon: HeartPulse } : null,
     activity.hr_drift_pct != null ? { label: t("detail.stats.drift"), value: `${activity.hr_drift_pct > 0 ? "+" : ""}${activity.hr_drift_pct}%`, icon: TrendingUp } : null,
     activity.rpe != null ? { label: t("detail.stats.effort"), value: `${activity.rpe}/10`, icon: Flame } : null,
-  ].filter((stat): stat is { label: string; value: string; unit?: string; icon: LucideIcon } => stat != null);
+  ]).filter((stat): stat is { label: string; value: string; unit?: string; icon: LucideIcon } => stat != null);
 
   // Trend: heart rate, pace, elevation and cadence overlaid on the same time axis.
   const overlay = {
     hr: props.trend.hr,
     pace: props.trend.pace,
+    speed: props.trend.speed,
     elevation: props.trend.elevation,
     cadence: props.trend.cadence,
   };
@@ -130,15 +149,16 @@ export function ActivityView(props: ActivityViewProps) {
           <p className="text-caption text-muted-foreground first-letter:uppercase">{date}</p>
           <p className="mt-1 text-body font-medium">{title}</p>
           <h1 className="mt-1 font-display text-display-xl font-bold tabular-nums tracking-tight">
-            {activity.distance_m > 0 ? (
+            {headlineMeters > 0 ? (
               <>
-                {(activity.distance_m / 1000).toLocaleString(intlLocale(locale), { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                {(headlineMeters / 1000).toLocaleString(intlLocale(locale), { minimumFractionDigits: ski ? 1 : 2, maximumFractionDigits: ski ? 1 : 2 })}
                 <span className="ml-1.5 text-heading font-semibold tracking-normal text-muted-foreground">km</span>
               </>
             ) : (
               formatDuration(duration)
             )}
           </h1>
+          {ski && <p className="mt-1 text-caption text-muted-foreground tabular-nums">{t(ski.lifts > 0 ? "ski.headline" : "ski.headlineTour", { time: formatDuration(activity.duration_s) })}</p>}
           {planned && plannedSession && (
             <Link href={`/plan/${planned.id}`} className="pressable mt-3 inline-flex min-h-11 max-w-full items-center gap-2 rounded-full bg-muted/70 pl-3 pr-2 text-caption font-medium" data-press="dim">
               <CalendarCheck size={16} className="shrink-0 text-primary" aria-hidden="true" />
@@ -182,7 +202,9 @@ export function ActivityView(props: ActivityViewProps) {
 
         {/* Measured repeats already include the comparison with the planned pace. */}
         <div className="order-6 flex flex-col gap-6 empty:hidden lg:contents">
-        {hasIntervals(props.intervals) ? (
+        {props.ski ? (
+          <SkiCard analysis={props.ski} />
+        ) : hasIntervals(props.intervals) ? (
           <IntervalsCard analysis={props.intervals} workoutId={props.pace?.workoutId} canEditNote={props.keyConfigured} />
         ) : (
           <>
@@ -201,7 +223,7 @@ export function ActivityView(props: ActivityViewProps) {
               hrZones={props.hrZones}
               paceTargets={props.paceTargets}
               pauses={props.trend.pauses}
-              elevationGain={activity.elevation_gain_m}
+              elevationGain={ski ? -ski.descent_vertical_m : activity.elevation_gain_m}
             />
           </section>
         )}

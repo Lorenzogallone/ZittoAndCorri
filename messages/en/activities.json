@@ -120,7 +120,8 @@
       "effort": "Effort"
     },
     "planned": "Planned: {session}",
-    "plannedOn": "Planned for {weekday}: {session}"
+    "plannedOn": "Planned for {weekday}: {session}",
+    "descentSegment": "Descent {number}"
   },
   "list": {
     "excluded": "excluded",
@@ -193,6 +194,37 @@
     "hintIdle": "Tap a km to see it on the Trend chart.",
     "hintSelected": "Km highlighted on the chart. Tap it again to go back to the whole run."
   },
+  "ski": {
+    "day": "The day",
+    "descents": "The descents",
+    "headline": "On skis, lifts excluded · {time} outing",
+    "headlineTour": "Up and down · {time} outing",
+    "average": "{speed} km/h on average, stops excluded",
+    "fastest": "fastest",
+    "longest": "longest",
+    "stats": {
+      "vertical": "Descent",
+      "descents": "Runs",
+      "topSpeed": "Top speed",
+      "climbed": "Climbed",
+      "topAltitude": "Top altitude"
+    },
+    "time": {
+      "descent": "On skis",
+      "climb": "Climbing",
+      "lift": "Lifts",
+      "stopped": "Stops, queues"
+    },
+    "columns": {
+      "number": "No.",
+      "speed": "Max km/h",
+      "vertical": "Drop m",
+      "distance": "Km",
+      "hr": "HR"
+    },
+    "hint": "Tap a descent to see it on the map and in the chart.",
+    "selected": "Descent {number}: {time} on skis, {speed} km/h average, {slope}% gradient"
+  },
   "zones": {
     "z1": "Easy",
     "z2": "Steady",
@@ -249,7 +281,9 @@
       "pace": "Pace",
       "elevation": "Elevation",
       "cadence": "Cadence",
-      "elevationGain": "Elevation gain"
+      "elevationGain": "Elevation gain",
+      "speed": "Speed",
+      "speedMax": "Top speed"
     },
     "average": "Average",
     "at": "At {time}",
@@ -259,7 +293,8 @@
       "pace": "/km",
       "hr": "bpm",
       "cadence": "spm",
-      "elevation": "m"
+      "elevation": "m",
+      "speed": "km/h"
     },
     "key": {
       "target": "Target pace",

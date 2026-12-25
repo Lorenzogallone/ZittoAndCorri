@@ -5,13 +5,15 @@
 
 import { smoothSeries, type ChartPoint } from "../chart-scale.ts";
 
-export type TrendKey = "hr" | "pace" | "elevation" | "cadence";
+export type TrendKey = "hr" | "pace" | "speed" | "elevation" | "cadence";
 
 /** Moving-average window per series, in seconds. */
 export const TREND_SMOOTH_S: Record<TrendKey, number> = {
   hr: 10,
   // On top of the 30 s window the pace is already computed on (watch distance).
   pace: 20,
+  // Already read over a ten-second window: more smoothing would eat the top speeds.
+  speed: 0,
   // Cadence arrives in steps of 2 spm: a long window turns the stairs into a line.
   cadence: 60,
   elevation: 20,
@@ -22,6 +24,9 @@ const GPS_PACE_SMOOTH_S = 50;
 
 /** Points sent to the client per series: enough for a 400 px wide chart. */
 const MAX_POINTS = 360;
+
+/** A ski day is long and its speed changes in seconds: one point every ~20 s over six hours. */
+const SPEED_POINTS = 1000;
 
 /** A watch pause on moving time: where it happened and how long it lasted. */
 export interface TrendPause {
@@ -34,6 +39,8 @@ export interface TrendPause {
 export interface TrendSeries {
   hr: ChartPoint[] | null;
   pace: ChartPoint[] | null;
+  /** Speed in km/h: ski days only. */
+  speed?: ChartPoint[] | null;
   elevation: ChartPoint[] | null;
   cadence: ChartPoint[] | null;
   /** Distance covered (m) over moving time: the km shown while scrubbing. */
@@ -51,14 +58,26 @@ export function thin<T>(points: T[], maxPoints = MAX_POINTS): T[] {
   return out;
 }
 
+/** Thins a series keeping the highest point of each stretch: top speeds survive. */
+export function thinPeaks(points: ChartPoint[], maxPoints: number): ChartPoint[] {
+  if (points.length <= maxPoints) return points;
+  const step = Math.ceil(points.length / maxPoints);
+  const out: ChartPoint[] = [];
+  for (let i = 0; i < points.length; i += step) {
+    out.push(points.slice(i, i + step).reduce((top, point) => (point.v > top.v ? point : top)));
+  }
+  return out;
+}
+
 function prepare(
   points: ChartPoint[] | null | undefined,
   windowS: number,
   clean: (points: ChartPoint[]) => ChartPoint[] = (p) => p,
+  reduce: (points: ChartPoint[]) => ChartPoint[] = thin,
 ): ChartPoint[] | null {
   const valid = (points ?? []).filter((p) => Number.isFinite(p.t) && Number.isFinite(p.v));
   if (valid.length < 2) return null;
-  return thin(smoothSeries(clean(valid), windowS)).map((p) => ({ t: p.t, v: Math.round(p.v * 10) / 10 }));
+  return reduce(smoothSeries(clean(valid), windowS)).map((p) => ({ t: p.t, v: Math.round(p.v * 10) / 10 }));
 }
 
 function median(values: number[]): number {
@@ -125,6 +144,7 @@ export function buildTrendSeries(input: {
   hr?: Array<{ t: number; bpm: number }> | null;
   elevation?: Array<{ t: number; ele?: number | null }> | null;
   pace?: ChartPoint[] | null;
+  speed?: ChartPoint[] | null;
   cadence?: ChartPoint[] | null;
   distance?: Array<{ t: number; d: number }> | null;
   pauses?: TrendPause[] | null;
@@ -135,6 +155,7 @@ export function buildTrendSeries(input: {
   return {
     hr: prepare(input.hr?.map((p) => ({ t: p.t, v: p.bpm })), TREND_SMOOTH_S.hr),
     pace: prepare(input.pace, input.paceFromGps ? GPS_PACE_SMOOTH_S : TREND_SMOOTH_S.pace, (points) => despike(points, pauses)),
+    ...(input.speed ? { speed: prepare(input.speed, TREND_SMOOTH_S.speed, undefined, (points) => thinPeaks(points, SPEED_POINTS)) } : {}),
     elevation: prepare(
       input.elevation?.filter((p) => p.ele != null).map((p) => ({ t: p.t, v: p.ele! })),
       TREND_SMOOTH_S.elevation,

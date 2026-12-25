@@ -15,7 +15,7 @@ import type { ZoneKey } from "@/lib/types";
 import { segmentToneKey, toneLabel, TONES, type ToneKey } from "@/lib/step-tones";
 
 type Point = { t: number; v: number };
-type Key = "hr" | "pace" | "elevation" | "cadence";
+type Key = "hr" | "pace" | "speed" | "elevation" | "cadence";
 
 interface SeriesSpec {
   color: string;
@@ -38,6 +38,8 @@ const SPECS: Record<Key, SeriesSpec> = {
   // Trimmed: the first warm-up minutes at 100 bpm must not squash the run into a thin strip.
   hr: { color: "var(--viz-2)", format: (v) => `${Math.round(v)}`, trim: true, minSpan: 40 },
   pace: { color: "var(--viz-1)", format: pace, invert: true, trim: true, minSpan: 90 },
+  // Not trimmed: the peaks are the point.
+  speed: { color: "var(--viz-1)", format: (v) => `${Math.round(v)}`, minSpan: 30 },
   cadence: { color: "var(--chart-3)", format: (v) => `${Math.round(v)}`, trim: true, minSpan: 30 },
   elevation: { color: "var(--muted-foreground)", format: (v) => `${Math.round(v)}`, area: true, minSpan: 80 },
 };
@@ -64,12 +66,12 @@ const ZONE_ORDER: ZoneKey[] = ["z1", "z2", "z3", "z4", "z5"];
  * Segments tinted behind the lines: the efforts of a structured session. Recoveries
  * stay clear (the gaps between the bands): gray would blend with elevation and pauses.
  */
-const TINTED = new Set(["work", "steady"]);
+const TINTED = new Set(["work", "steady", "descent"]);
 
 /** Lines from top to bottom, each in its own lane; elevation is the background. */
-const LINES: Key[] = ["pace", "hr", "cadence"];
+const LINES: Key[] = ["speed", "pace", "hr", "cadence"];
 /** Legend order. */
-const LEGEND: Key[] = ["pace", "hr", "cadence", "elevation"];
+const LEGEND: Key[] = ["speed", "pace", "hr", "cadence", "elevation"];
 
 const HEIGHT = 220;
 /** Zoom controls: 44 pt touch targets, small marks. */
@@ -138,7 +140,7 @@ export function OverlayChart({
   /** Distance covered (m) over moving time, for the km while scrubbing. */
   distance?: Point[] | null;
   hrZones?: HrZones | null;
-  /** The run's elevation gain, shown in the legend at rest. */
+  /** The run's elevation gain, shown in the legend at rest (negative: metres skied down). */
   elevationGain?: number | null;
   /** The planned session's target pace, as a band in the pace lane. */
   paceTargets?: PaceTarget[];
@@ -452,11 +454,15 @@ export function OverlayChart({
     const point = readings.get(key);
     // At rest elevation shows the gain: an average height says nothing about a run.
     const gain = cursor == null && key === "elevation" && elevationGain != null;
-    const value = cursor == null ? (gain ? `+${elevationGain}` : line.average) : point ? line.spec.format(point.v) : "—";
+    // Average speed over a ski day would count lifts and queues: at rest the top one.
+    const top = cursor == null && key === "speed";
+    const value = cursor == null
+      ? gain ? `${elevationGain < 0 ? "−" : "+"}${Math.abs(elevationGain)}` : top ? line.spec.format(Math.max(...line.points.map((p) => p.v))) : line.average
+      : point ? line.spec.format(point.v) : "—";
     // While scrubbing the heart rate also says its zone.
     const zone = key === "hr" && point && hrZones ? zoneOf(point.v, hrZones) : null;
     const unit = zone ? `${t(`unit.${key}`)} · ${zone.toUpperCase()}` : t(`unit.${key}`);
-    return [{ key, color: line.spec.color, label: t(gain ? "series.elevationGain" : `series.${key}`), value, unit }];
+    return [{ key, color: line.spec.color, label: t(gain ? "series.elevationGain" : top ? "series.speedMax" : `series.${key}`), value, unit }];
   });
 
   return (

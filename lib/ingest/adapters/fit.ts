@@ -221,7 +221,9 @@ export async function parseFit(buf: ArrayBuffer): Promise<ActivityInput> {
     calories,
     rpe: metadata.rpe,
     rpe_source: metadata.rpe_source,
-    source_title: metadata.source_title || fitSportLabel(session.sport, session.subSport),
+    source_title: metadata.source_title
+      // Watches label a day on the slopes "alpineSkiing / backcountry": the sport's own name says it better.
+      || (session.sport === "alpineSkiing" ? undefined : fitSportLabel(session.sport, session.subSport)),
     gps_series: gpsSeries.length >= 2 ? gpsSeries : undefined,
     hr_series: hrSeries.length > 0 ? hrSeries : undefined,
     cadence_series: cadenceSeries.length > 0 ? cadenceSeries : undefined,

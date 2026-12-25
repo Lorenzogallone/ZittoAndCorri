@@ -19,6 +19,7 @@ import {
 } from "@/lib/metrics/intervals";
 import { addDays, romeDay } from "@/lib/local-date";
 import { matchWindow, planWorkoutForActivity, withinWindow } from "@/lib/plan/match-activities";
+import { analyzeSki, isNordic, isRawSkiTitle, type SkiSummary } from "@/lib/metrics/ski";
 import { avgPace } from "@/lib/metrics/pace";
 import { movingTimeFromStreams } from "@/lib/metrics/pauses";
 import { classifyRun } from "@/lib/metrics/run-type";
@@ -268,7 +269,53 @@ export async function persistDerived(
   } catch (error) {
     console.error("persistDerived:", error instanceof Error ? error.message : error);
   }
-  await persistIntervals(supabase, userId, activity, streams);
+  if (activity.sport === "ski") await persistSki(supabase, userId, activity.id, streams);
+  else await persistIntervals(supabase, userId, activity, streams);
+}
+
+/**
+ * Saves the totals of a ski day. The first time distance and elevation gain are
+ * also corrected: the watch counts the lifts too, here only what was skied and
+ * climbed on own legs (the original values stay in raw_payload). Later edits by
+ * the athlete are kept. Without migration 0036 it does nothing.
+ */
+export async function persistSki(
+  supabase: SupabaseClient,
+  userId: string,
+  activityId: string,
+  streams?: DerivedStreams,
+): Promise<SkiSummary | null> {
+  try {
+    const { data: current, error } = await supabase
+      .from("activities")
+      .select("ski, source_title")
+      .eq("id", activityId)
+      .eq("user_id", userId)
+      .maybeSingle<Pick<Activity, "ski" | "source_title">>();
+    if (isMissingColumn(error)) return null;
+    if (error) throw error;
+    if (!current || isNordic(current.source_title)) return null;
+    const summary = analyzeSki(streams ?? await loadStreams(supabase, activityId))?.summary ?? null;
+    if (!summary) return null;
+    const { error: updateError } = await supabase
+      .from("activities")
+      .update({
+        ski: summary,
+        ...(isRawSkiTitle(current.source_title) ? { source_title: null } : {}),
+        // Pace, km splits and drift across lifts and queues mean nothing.
+        ...(summary.lifts > 0 ? { avg_pace_s_km: null, splits: null, hr_drift_pct: null } : {}),
+        ...(summary.lifts > 0 && !current.ski
+          ? { distance_m: summary.descent_distance_m, elevation_gain_m: summary.climb_vertical_m }
+          : {}),
+      })
+      .eq("id", activityId)
+      .eq("user_id", userId);
+    if (updateError) throw updateError;
+    return summary;
+  } catch (error) {
+    console.error("persistSki:", error instanceof Error ? error.message : error);
+    return null;
+  }
 }
 
 /** Completes in the background the runs imported before best efforts. */

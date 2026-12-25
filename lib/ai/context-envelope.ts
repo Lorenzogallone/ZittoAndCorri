@@ -1,5 +1,6 @@
 import "server-only";
 
+import { skiForPrompt } from "@/lib/metrics/ski";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { computeATLCTL } from "@/lib/metrics/load";
 import { calibratePaces, type PaceCalibrationEntry } from "@/lib/metrics/pace-calibration";
@@ -57,9 +58,12 @@ type ContextActivity = Pick<
   | "pace_check"
   | "best_efforts"
   | "intervals"
+  | "ski"
 >;
 
-type ContextActivityForAi = Omit<ContextActivity, "intervals"> & {
+type ContextActivityForAi = Omit<ContextActivity, "intervals" | "ski"> & {
+  /** Ski day in one line: descents, lifts, stops. Only on ski activities. */
+  ski?: string;
   /** Recognized repeats, in one line: the full table goes only in the evaluation. */
   intervals: string | null;
   data_origin: {
@@ -415,11 +419,13 @@ function activityForAi(activity: ContextActivity): ContextActivityForAi {
         : activity.rpe_source === "api"
           ? "measured"
           : "estimated";
-  const { intervals, ...rest } = activity;
+  const { intervals, ski, ...rest } = activity;
+  const skiLine = skiForPrompt(ski);
   const intervalsLine = intervalsOneLine(intervals);
   return {
     ...rest,
     intervals: intervalsLine,
+    ...(skiLine ? { ski: skiLine } : {}),
     data_origin: {
       device_metrics: activity.source === "manual" ? "user" : "measured",
       pace_zones_drift_splits: "derived",
@@ -448,6 +454,9 @@ async function contextActivities(supabase: SupabaseClient, userId: string, since
     .is("excluded_at", null)
     .order("started_at")
     .returns<ContextActivity[]>();
+  const latest = await query(`${CONTEXT_ACTIVITY_COLUMNS}, pace_check, best_efforts, intervals, ski`);
+  if (latest.error?.code !== "42703") return latest;
+  // Migration 0036 (ski) not yet run.
   const full = await query(`${CONTEXT_ACTIVITY_COLUMNS}, pace_check, best_efforts, intervals`);
   if (full.error?.code !== "42703") return full;
   // Migration 0022 (intervals) or 0018 (pace_check) not yet run.

@@ -10,11 +10,12 @@ import { workoutStepsOrLegacy } from "@/lib/workout-steps";
 import { computeSplits } from "@/lib/metrics/splits";
 import { computeHrDrift } from "@/lib/metrics/effort";
 import { bestMovingTime, detectPauses, movingClock, movingTimeFromStreams, referenceTrack, withoutPauses } from "@/lib/metrics/pauses";
-import { segmentSpans } from "@/lib/metrics/segment-times";
+import { segmentSpans, type SegmentSpan } from "@/lib/metrics/segment-times";
+import { type SkiAnalysis, analyzeSki, isNordic, isRawSkiTitle, skiUpToDate, speedSeries } from "@/lib/metrics/ski";
 import { paceSeries } from "@/lib/metrics/pace-series";
 import { avgPace } from "@/lib/metrics/pace";
 import { bestEffortsForActivity, personalRecords } from "@/lib/metrics/best-efforts";
-import { cadencePoints, computeIntervals, intervalsUpToDate, paceCheckFor, persistDerived, persistIntervals, plannedForActivity } from "@/lib/derived";
+import { cadencePoints, computeIntervals, intervalsUpToDate, paceCheckFor, persistDerived, persistIntervals, persistSki, plannedForActivity } from "@/lib/derived";
 import { plannedMeters } from "@/lib/plan/planned-distance";
 import { getEffectiveHrConfig } from "@/lib/zepp/effective-hr";
 import { getAiStatus } from "@/lib/ai/ai-status";
@@ -103,7 +104,7 @@ export default async function ActivityDetailPage({
   const best = bestMovingTime(stored.duration_s, stored.moving_time_s, fromPauses);
   const derivedMoving = best != null && best !== stored.moving_time_s ? best : null;
   const activity: Activity = derivedMoving != null
-    ? { ...stored, moving_time_s: derivedMoving, avg_pace_s_km: stored.distance_m > 0 ? avgPace(stored.distance_m, derivedMoving) : stored.avg_pace_s_km }
+    ? { ...stored, moving_time_s: derivedMoving, avg_pace_s_km: stored.sport !== "ski" && stored.distance_m > 0 ? avgPace(stored.distance_m, derivedMoving) : stored.avg_pace_s_km }
     : stored;
   if (derivedMoving != null) {
     const userId = user.id;
@@ -175,9 +176,17 @@ export default async function ActivityDetailPage({
     streams?.hr_series && streams.hr_series.length >= 2
       ? timeInZoneFromSeries(streams.hr_series, profileCtx)
       : activity.time_in_zone;
+  // Ski day: descents, lifts and stops. Saved once (list and coach read the totals).
+  const ski = activity.sport === "ski" && streams && !isNordic(activity.source_title)
+    ? analyzeSki({ gps: streams.gps_series, distance: streams.distance_series, hr: streams.hr_series })
+    : null;
+  if (ski && !skiUpToDate(activity.ski)) {
+    const userId = user.id;
+    after(() => persistSki(createAdminClient(), userId, activity.id));
+  }
   // Splits always from the streams when available: this way runs imported earlier
   // are valid with the current algorithm (pauses excluded). If they change they are saved.
-  const freshSplits = streams?.gps_series && streams.gps_series.length >= 2
+  const freshSplits = !ski && streams?.gps_series && streams.gps_series.length >= 2
     ? computeSplits(streams.gps_series, streams.hr_series ?? undefined)
     : null;
   if (freshSplits && JSON.stringify(freshSplits) !== JSON.stringify(activity.splits ?? null)) {
@@ -194,7 +203,7 @@ export default async function ActivityDetailPage({
   }
   // Reduced series for the client: thousands of points in the RSC payload make
   // navigation on mobile networks very slow.
-  const gps = streams?.gps_series && streams.gps_series.length >= 2 ? downsample(streams.gps_series, 500) : null;
+  const gps = streams?.gps_series && streams.gps_series.length >= 2 ? downsample(streams.gps_series, ski ? 1200 : 500) : null;
   // Charts on moving time: the watch's pauses don't draw flat stretches.
   const moving = streams
     ? withoutPauses({ gps: streams.gps_series, hr: streams.hr_series, distance: streams.distance_series, cadence: cadencePoints(streams.cadence) })
@@ -210,7 +219,7 @@ export default async function ActivityDetailPage({
   const km = activity.sport === "running" && streams && !hasIntervals(intervals)
     ? kmSplits({ gps: streams.gps_series, hr: streams.hr_series, distance: streams.distance_series, cadence: cadencePoints(streams.cadence) })
     : null;
-  const segments = hasIntervals(intervals)
+  const segments = ski ? skiSpans(ski, t, movingClock(rawTrack ? detectPauses(rawTrack) : [])) : hasIntervals(intervals)
     ? segmentSpans(intervals.segments, movingClock(rawTrack ? detectPauses(rawTrack) : []))
     : (km?.splits ?? []).map((split, index) => ({
         index, kind: "km", variant: null, label: t("kmSegment", { km: split.km }),
@@ -233,9 +242,10 @@ export default async function ActivityDetailPage({
     {/* Opened: the home stops featuring it as "just done". */}
     <MarkRunSeen id={activity.id} />
     <ActivityView
-      activity={activity}
+      activity={ski && isRawSkiTitle(activity.source_title) ? { ...activity, source_title: null } : activity}
+      ski={ski}
       gps={gps}
-      trend={buildTrendSeries({ hr: moving?.hr, elevation: moving?.gps, pace, cadence, distance: movingTrack, pauses, paceFromGps: (streams?.distance_series?.length ?? 0) < 10 })}
+      trend={buildTrendSeries({ hr: moving?.hr, elevation: moving?.gps, pace, cadence, speed: ski && movingTrack ? speedSeries(movingTrack) : null, distance: ski ? null : movingTrack, pauses, paceFromGps: (streams?.distance_series?.length ?? 0) < 10 })}
       paceTargets={targets}
       hrZones={hrZones(profileCtx)}
       zones={zones}
@@ -258,6 +268,24 @@ export default async function ActivityDetailPage({
     />
     </>
   );
+}
+
+/** Descents and lifts on both watches: each lasts until the next one starts on the map. */
+function skiSpans(
+  ski: SkiAnalysis,
+  t: Awaited<ReturnType<typeof getTranslations<"activities.detail">>>,
+  clock: (t: number) => number,
+): SegmentSpan[] {
+  return ski.segments.map((segment, index) => ({
+    index,
+    kind: segment.kind,
+    variant: null,
+    label: segment.number != null ? t("descentSegment", { number: segment.number }) : "",
+    start: segment.start,
+    end: ski.segments[index + 1]?.start ?? segment.end,
+    movingStart: clock(segment.start),
+    movingEnd: clock(segment.end),
+  }));
 }
 
 /**

@@ -120,7 +120,8 @@
       "effort": "Fatica"
     },
     "planned": "In programma: {session}",
-    "plannedOn": "In programma {weekday}: {session}"
+    "plannedOn": "In programma {weekday}: {session}",
+    "descentSegment": "Discesa {number}"
   },
   "list": {
     "excluded": "esclusa",
@@ -193,6 +194,37 @@
     "hintIdle": "Tocca un km per vederlo nel grafico Andamento.",
     "hintSelected": "Km in primo piano nel grafico. Toccalo di nuovo per tornare a tutta la corsa."
   },
+  "ski": {
+    "day": "La giornata",
+    "descents": "Le discese",
+    "headline": "Sugli sci, impianti esclusi · uscita di {time}",
+    "headlineTour": "Salita e discesa · uscita di {time}",
+    "average": "In media {speed} km/h, soste escluse",
+    "fastest": "più veloce",
+    "longest": "più lunga",
+    "stats": {
+      "vertical": "In discesa",
+      "descents": "Discese",
+      "topSpeed": "Vel. max",
+      "climbed": "Salita a piedi",
+      "topAltitude": "Quota max"
+    },
+    "time": {
+      "descent": "Sugli sci",
+      "climb": "Salita",
+      "lift": "Impianti",
+      "stopped": "Soste e code"
+    },
+    "columns": {
+      "number": "N.",
+      "speed": "km/h max",
+      "vertical": "Disl. m",
+      "distance": "Km",
+      "hr": "FC"
+    },
+    "hint": "Tocca una discesa per vederla sulla mappa e nel grafico.",
+    "selected": "Discesa {number}: {time} sugli sci, media {speed} km/h, pendenza {slope}%"
+  },
   "zones": {
     "z1": "Facile",
     "z2": "Medio",
@@ -249,7 +281,9 @@
       "pace": "Passo",
       "elevation": "Quota",
       "cadence": "Cadenza",
-      "elevationGain": "Dislivello"
+      "elevationGain": "Dislivello",
+      "speed": "Velocità",
+      "speedMax": "Vel. max"
     },
     "average": "Media",
     "at": "Al minuto {time}",
@@ -259,7 +293,8 @@
       "pace": "/km",
       "hr": "bpm",
       "cadence": "spm",
-      "elevation": "m"
+      "elevation": "m",
+      "speed": "km/h"
     },
     "key": {
       "target": "Passo obiettivo",

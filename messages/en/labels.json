@@ -32,7 +32,10 @@
     "moderate": "Steady",
     "jog": "Jog",
     "easy": "Easy",
-    "walk": "Walk"
+    "walk": "Walk",
+    "descent": "Descent",
+    "lift": "Lift",
+    "climb": "Climb"
   },
   "stepKind": {
     "warmup": "Warm-up",

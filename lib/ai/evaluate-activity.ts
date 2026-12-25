@@ -15,8 +15,9 @@ import { getEffectiveHrConfig } from "@/lib/zepp/effective-hr";
 import { sendPushToUser } from "@/lib/push/send";
 import { analysisPush } from "@/lib/push/analysis-push";
 import { extractDeclaredStructure, mayDescribeStructure } from "@/lib/ai/interval-structure";
-import { intervalsUpToDate, isMissingColumn, persistIntervals, plannedForActivity, type DeclaredIntervals } from "@/lib/derived";
+import { intervalsUpToDate, isMissingColumn, persistIntervals, persistSki, plannedForActivity, type DeclaredIntervals } from "@/lib/derived";
 import type { IntervalAnalysis } from "@/lib/metrics/intervals";
+import { skiForPrompt } from "@/lib/metrics/ski";
 import { intervalsForPrompt } from "@/lib/intervals-text";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { isStaleAiJob, STALE_AI_JOB_ERROR } from "@/lib/ai/job-staleness";
@@ -180,6 +181,9 @@ async function runActivityEvaluation(
 ) {
   const admin = createAdminClient();
   try {
+    // Ski day: first what was skied and what was a lift, so that every number read below is right.
+    const { data: sportRow } = await admin.from("activities").select("sport").eq("id", activityId).eq("user_id", userId).maybeSingle<Pick<Activity, "sport">>();
+    const ski = sportRow?.sport === "ski" ? await persistSki(admin, userId, activityId) : null;
     const [activityResult, profileResult, context] = await Promise.all([
       admin.from("activities").select("id, started_at, type, sport, distance_m, duration_s, moving_time_s, avg_pace_s_km, avg_hr, max_hr, rpe, rpe_source, source_title, elevation_gain_m, hr_drift_pct, avg_cadence_spm, time_in_zone, splits, notes").eq("id", activityId).eq("user_id", userId).maybeSingle<EvalActivity>(),
       admin.from("profiles").select("max_hr, resting_hr").eq("id", userId).maybeSingle<Pick<Profile, "max_hr" | "resting_hr">>(),
@@ -260,6 +264,7 @@ async function runActivityEvaluation(
       activity.rpe != null ? `Origine RPE: ${activity.rpe_source ?? "non specificata"}.` : "RPE non disponibile.",
       activity.splits?.length ? `Split per km: ${JSON.stringify(activity.splits)}.` : "",
       intervalsForPrompt(intervals) ?? "",
+      skiForPrompt(ski) ?? "",
       existingEvaluation?.details?.length
         ? `Dettagli già catalogati da conservare e consolidare: ${JSON.stringify(existingEvaluation.details)}.`
         : "",

@@ -32,7 +32,10 @@
     "moderate": "Medio",
     "jog": "Jogging",
     "easy": "Facile",
-    "walk": "Camminata"
+    "walk": "Camminata",
+    "descent": "Discesa",
+    "lift": "Impianto",
+    "climb": "Salita"
   },
   "stepKind": {
     "warmup": "Riscaldamento",

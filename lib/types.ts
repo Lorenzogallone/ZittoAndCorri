@@ -2,6 +2,7 @@
 // In the future this can be replaced with `supabase gen types` (requires CLI/login).
 
 import type { BestEfforts } from "./metrics/best-efforts.ts";
+import type { SkiSummary } from "./metrics/ski.ts";
 import type { PaceCheck } from "./metrics/pace-check.ts";
 import type { DistancePoint, FitLap, IntervalAnalysis } from "./metrics/intervals.ts";
 import type { ProposalChange } from "./plan/proposal-diff.ts";
@@ -145,6 +146,8 @@ export interface Activity {
   pace_check: PaceCheck | null;
   /** Session segments (migration 0022: absent on unmigrated DBs). */
   intervals?: IntervalAnalysis | null;
+  /** Totals of a ski day (migration 0036: absent on unmigrated DBs). */
+  ski?: SkiSummary | null;
   notes: string | null;
   /** Migration 0026: excluded from totals, records and load (stays visible). */
   excluded_at?: string | null;
