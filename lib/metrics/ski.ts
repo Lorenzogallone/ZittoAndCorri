@@ -61,8 +61,12 @@ export interface SkiAnalysis {
 export const isNordic = (title: string | null | undefined): boolean =>
   /cross.?country|nordic|snowshoe|fondo|ciaspol/i.test(title ?? "");
 
-/** The watch's own label for a day on the slopes ("alpineSkiing / backcountry"): not a title. */
-export const isRawSkiTitle = (title: string | null | undefined): boolean => /^alpineSkiing\b/.test(title ?? "");
+/**
+ * Title that a day on the slopes must not keep: the watch's own label ("alpineSkiing /
+ * backcountry") or an automatic name with the wrong sport ("Morning Sci di fondo").
+ */
+export const isWrongSkiTitle = (title: string | null | undefined): boolean =>
+  /^alpineSkiing\b/.test(title ?? "") || isNordic(title);
 
 interface SkiStreams {
   gps?: Array<{ t: number; lat: number; lon: number; ele?: number | null }> | null;
@@ -85,6 +89,8 @@ const MAX_FLAT_UP_S = 120;
 const LIFT_RATE = 0.45;
 /** Drag lifts on gentle slopes: slow vertically, but faster than anyone walks uphill. */
 const LIFT_SPEED = 1.7;
+/** Climb (m) of a lift that can't be mistaken for a short steep ramp. */
+const CLEAR_LIFT_M = 100;
 /** Below this (m/s) the skier is standing. */
 const MOVING_SPEED = 1;
 /** Going up is slower: on skins 2 km/h is already a good pace. */
@@ -114,8 +120,18 @@ function resample(points: Array<{ t: number; v: number }>, from: number, to: num
 const clean = (points: Array<{ t: number; v: number }>) =>
   points.filter((p) => Number.isFinite(p.t) && Number.isFinite(p.v)).sort((a, b) => a.t - b.t);
 
+/** After a break the watch can catch up hundreds of metres in a few seconds: those steps count as standing. */
+function withoutJumps(track: Array<{ t: number; v: number }>): Array<{ t: number; v: number }> {
+  let jumped = 0;
+  return track.map((point, i) => {
+    const prev = track[i - 1];
+    if (prev && point.v - prev.v > MAX_GPS_SPEED * (point.t - prev.t)) jumped += point.v - prev.v;
+    return { t: point.t, v: point.v - jumped };
+  });
+}
+
 function distanceTrack(streams: SkiStreams): Array<{ t: number; v: number }> {
-  if (streams.distance && streams.distance.length >= 10) return clean(streams.distance.map((p) => ({ t: p.t, v: p.d })));
+  if (streams.distance && streams.distance.length >= 10) return withoutJumps(clean(streams.distance.map((p) => ({ t: p.t, v: p.d }))));
   const gps = [...(streams.gps ?? [])].sort((a, b) => a.t - b.t);
   const total = cumulativeDistance(gps, MAX_GPS_SPEED);
   return gps.map((p, i) => ({ t: p.t, v: total[i] }));
@@ -259,11 +275,24 @@ export function analyzeSki(streams: SkiStreams): SkiAnalysis | null {
 }
 
 /**
+ * The analysis for an activity saved as ski. The title alone can't rule out the slopes
+ * (Intervals names alpine days "Sci di fondo"): a nordic one counts only if nothing in
+ * the data climbs like a lift.
+ */
+export function analyzeSkiActivity(streams: SkiStreams, title: string | null | undefined): SkiAnalysis | null {
+  const analysis = analyzeSki(streams);
+  if (!analysis || !isNordic(title)) return analysis;
+  // Fast on gentle slopes is not enough here: that's also how one skates uphill.
+  const onLift = analysis.segments.some((s) => s.kind === "lift" && s.vertical_m >= CLEAR_LIFT_M && s.vertical_m / s.moving_s >= LIFT_RATE);
+  return onLift ? analysis : null;
+}
+
+/**
  * Speed (km/h) over time for the trend chart. Read on every second like the descents:
  * watches sample unevenly, and a window cut short would show peaks the table doesn't have.
  */
 export function speedSeries(track: Array<{ t: number; d: number }>): Array<{ t: number; v: number }> {
-  const points = clean(track.map((p) => ({ t: p.t, v: p.d })));
+  const points = withoutJumps(clean(track.map((p) => ({ t: p.t, v: p.d }))));
   if (points.length < 2) return [];
   const from = Math.floor(points[0].t);
   const to = Math.ceil(points[points.length - 1].t);

@@ -11,6 +11,7 @@ import { parseFit } from "@/lib/ingest/adapters/fit";
 import { enqueueEvaluationAfterIngest } from "@/lib/ai/evaluate-activity";
 import { getEffectiveHrConfig } from "@/lib/zepp/effective-hr";
 import { isoDateShift } from "@/lib/dates";
+import { isNordic } from "@/lib/metrics/ski";
 import {
   deletedExternalIds,
   isMissingTable,
@@ -178,7 +179,9 @@ async function importActivities(client: IntervalsClient, userId: string, summary
         summary.activities.skipped += 1;
         continue;
       }
-      if (activity.name && !input.source_title) input.source_title = activity.name;
+      // A real nordic FIT already has its label: a nordic name here is Intervals mistaking the slopes.
+      const wrongName = input.sport === "ski" && isNordic(activity.name);
+      if (activity.name && !input.source_title && !wrongName) input.source_title = activity.name;
       const outcome = await ingestActivity(input, ctx);
       // Run already saved from a file and only enriched: no second push.
       await enqueueEvaluationAfterIngest(userId, outcome);

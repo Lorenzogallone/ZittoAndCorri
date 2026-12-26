@@ -19,7 +19,7 @@ import {
 } from "@/lib/metrics/intervals";
 import { addDays, romeDay } from "@/lib/local-date";
 import { matchWindow, planWorkoutForActivity, withinWindow } from "@/lib/plan/match-activities";
-import { analyzeSki, isNordic, isRawSkiTitle, type SkiSummary } from "@/lib/metrics/ski";
+import { analyzeSkiActivity, isWrongSkiTitle, type SkiSummary } from "@/lib/metrics/ski";
 import { avgPace } from "@/lib/metrics/pace";
 import { movingTimeFromStreams } from "@/lib/metrics/pauses";
 import { classifyRun } from "@/lib/metrics/run-type";
@@ -294,14 +294,14 @@ export async function persistSki(
       .maybeSingle<Pick<Activity, "ski" | "source_title">>();
     if (isMissingColumn(error)) return null;
     if (error) throw error;
-    if (!current || isNordic(current.source_title)) return null;
-    const summary = analyzeSki(streams ?? await loadStreams(supabase, activityId))?.summary ?? null;
+    if (!current) return null;
+    const summary = analyzeSkiActivity(streams ?? await loadStreams(supabase, activityId), current.source_title)?.summary ?? null;
     if (!summary) return null;
     const { error: updateError } = await supabase
       .from("activities")
       .update({
         ski: summary,
-        ...(isRawSkiTitle(current.source_title) ? { source_title: null } : {}),
+        ...(isWrongSkiTitle(current.source_title) ? { source_title: null } : {}),
         // Pace, km splits and drift across lifts and queues mean nothing.
         ...(summary.lifts > 0 ? { avg_pace_s_km: null, splits: null, hr_drift_pct: null } : {}),
         ...(summary.lifts > 0 && !current.ski

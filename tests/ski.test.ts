@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { analyzeSki, isNordic, isRawSkiTitle, skiForPrompt, speedSeries } from "../lib/metrics/ski.ts";
+import { analyzeSki, analyzeSkiActivity, isNordic, isWrongSkiTitle, skiForPrompt, speedSeries } from "../lib/metrics/ski.ts";
 import { thinPeaks } from "../lib/metrics/trend-series.ts";
 
 type Leg = { seconds: number; /** m/s along the ground track */ speed: number; /** m/s, up is positive */ climb: number };
@@ -75,7 +75,7 @@ test("ski: speed series and titles", () => {
   const speeds = speedSeries(day([RUN]).distance);
   close(speeds[90].v, 39.6, 0.01);
   assert.ok(isNordic("crossCountrySkiing / skateSkiing") && isNordic("Sci di fondo") && !isNordic("alpineSkiing / backcountry"));
-  assert.ok(isRawSkiTitle("alpineSkiing / backcountry") && !isRawSkiTitle("Montgenèvre"));
+  assert.ok(isWrongSkiTitle("alpineSkiing / backcountry") && isWrongSkiTitle("Morning Sci di fondo") && !isWrongSkiTitle("Montgenèvre"));
 });
 
 test("ski: chart and table agree on the top speed when the watch samples unevenly", () => {
@@ -84,6 +84,22 @@ test("ski: chart and table agree on the top speed when the watch samples unevenl
   const uneven = distance.filter((p) => [0, 1, 4, 11].includes(p.t % 13)).map((p, i) => ({ t: p.t, d: p.d + (i % 2) }));
   const top = Math.max(...speedSeries(uneven).map((p) => p.v));
   close(top, analyzeSki({ gps, distance: uneven, hr })!.summary.max_kmh, 0.1);
+});
+
+test("ski: a nordic title doesn't hide a day on the lifts, real nordic stays out", () => {
+  assert.equal(analyzeSkiActivity(day([LIFT, RUN, LIFT, RUN]), "Morning Sci di fondo")?.summary.lifts, 2);
+  // Skating: fast uphill on a gentle climb, then down.
+  const skate = day([{ seconds: 900, speed: 3, climb: 0.2 }, { seconds: 300, speed: 7, climb: -0.6 }]);
+  assert.ok(analyzeSki(skate));
+  assert.equal(analyzeSkiActivity(skate, "crossCountrySkiing / skateSkiing"), null);
+});
+
+test("ski: distance caught up after a break is not a speed", () => {
+  const { gps, distance, hr } = day([LIFT, RUN]);
+  // 500 m in two seconds, halfway up the lift.
+  const jumped = distance.map((p) => ({ t: p.t, d: p.d + Math.min(500, Math.max(0, p.t - 150) * 250) }));
+  close(Math.max(...speedSeries(jumped).map((p) => p.v)), 39.6, 0.1);
+  close(analyzeSki({ gps, distance: jumped, hr })!.segments[0].max_kmh, 14.4, 0.1);
 });
 
 test("ski: thinning the speed for the chart keeps the peak", () => {
