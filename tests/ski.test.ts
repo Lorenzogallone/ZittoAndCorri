@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { analyzeSki, analyzeSkiActivity, isNordic, isWrongSkiTitle, skiForPrompt, speedSeries } from "../lib/metrics/ski.ts";
+import { analyzeSki, analyzeSkiActivity, isNordic, isWrongSkiTitle, skiForPrompt, skiTotals, skiTrack, speedSeries } from "../lib/metrics/ski.ts";
 import { thinPeaks } from "../lib/metrics/trend-series.ts";
 
 type Leg = { seconds: number; /** m/s along the ground track */ speed: number; /** m/s, up is positive */ climb: number };
@@ -58,7 +58,7 @@ test("ski: climbing on skins is effort, not a lift", () => {
   assert.match(skiForPrompt(ski.summary)!, /proprie gambe: 6\d\d m/);
 });
 
-test("ski: a GPS glitch without watch distance is not the top speed", () => {
+test("ski: a GPS glitch is not the top speed", () => {
   const { gps } = day([LIFT, RUN]);
   gps[400] = { ...gps[400], lat: gps[400].lat + 0.02 };
   close(analyzeSki({ gps })!.summary.max_kmh, 39.6, 1);
@@ -79,11 +79,11 @@ test("ski: speed series and titles", () => {
 });
 
 test("ski: chart and table agree on the top speed when the watch samples unevenly", () => {
-  const { gps, distance, hr } = day([LIFT, RUN, LIFT, RUN]);
-  // Points 1 to 7 seconds apart, with a metre of noise either way.
-  const uneven = distance.filter((p) => [0, 1, 4, 11].includes(p.t % 13)).map((p, i) => ({ t: p.t, d: p.d + (i % 2) }));
-  const top = Math.max(...speedSeries(uneven).map((p) => p.v));
-  close(top, analyzeSki({ gps, distance: uneven, hr })!.summary.max_kmh, 0.1);
+  const { gps, hr } = day([LIFT, RUN, LIFT, RUN]);
+  // Points 1 to 7 seconds apart.
+  const uneven = gps.filter((p) => [0, 1, 4, 11].includes(p.t % 13));
+  const top = Math.max(...speedSeries(skiTrack(uneven)).map((p) => p.v));
+  close(top, analyzeSki({ gps: uneven, hr })!.summary.max_kmh, 0.1);
 });
 
 test("ski: a nordic title doesn't hide a day on the lifts, real nordic stays out", () => {
@@ -94,12 +94,30 @@ test("ski: a nordic title doesn't hide a day on the lifts, real nordic stays out
   assert.equal(analyzeSkiActivity(skate, "crossCountrySkiing / skateSkiing"), null);
 });
 
-test("ski: distance caught up after a break is not a speed", () => {
-  const { gps, distance, hr } = day([LIFT, RUN]);
-  // 500 m in two seconds, halfway up the lift.
-  const jumped = distance.map((p) => ({ t: p.t, d: p.d + Math.min(500, Math.max(0, p.t - 150) * 250) }));
-  close(Math.max(...speedSeries(jumped).map((p) => p.v)), 39.6, 0.1);
-  close(analyzeSki({ gps, distance: jumped, hr })!.segments[0].max_kmh, 14.4, 0.1);
+test("ski: a file distance that stalls and leaps doesn't shorten the descents", () => {
+  const { gps, distance, hr } = day([LIFT, RUN, LIFT, RUN]);
+  const stalling = distance.map((p) => ({ t: p.t, d: distance[p.t - (p.t % 10)].d }));
+  const streams = { gps, distance: stalling, hr };
+  const { summary } = analyzeSki(streams)!;
+  close(summary.descent_distance_m, 2 * 180 * 11, 100);
+  close(summary.max_kmh, 39.6, 0.2);
+});
+
+test("ski: a GPS leap on the lift is not a speed", () => {
+  const { gps, hr } = day([LIFT, RUN]);
+  const leaped = gps.map((p) => ({ ...p, lat: p.lat + (p.t > 150 ? 500 / 111_195 : 0) }));
+  close(analyzeSki({ gps: leaped, hr })!.segments[0].max_kmh, 14.4, 0.1);
+  close(Math.max(...speedSeries(skiTrack(leaped)).map((p) => p.v)), 39.6, 0.2);
+});
+
+test("ski: recomputed totals replace the old ones, not the athlete's edits", () => {
+  const summary = analyzeSki(day([LIFT, RUN, LIFT, RUN]))!.summary;
+  const old = { ...summary, version: 1, descent_distance_m: 900 };
+  const fresh = { distance_m: summary.descent_distance_m, elevation_gain_m: 0 };
+  assert.deepEqual(skiTotals(summary, { ski: null, distance_m: 66_608, elevation_gain_m: 7000 }), fresh);
+  assert.deepEqual(skiTotals(summary, { ski: old, distance_m: 900, elevation_gain_m: 0 }), fresh);
+  assert.deepEqual(skiTotals(summary, { ski: old, distance_m: 40_000, elevation_gain_m: 300 }), {});
+  assert.deepEqual(skiTotals({ ...summary, lifts: 0 }, { ski: null, distance_m: 5000, elevation_gain_m: 700 }), {});
 });
 
 test("ski: thinning the speed for the chart keeps the peak", () => {

@@ -11,7 +11,7 @@ import { computeSplits } from "@/lib/metrics/splits";
 import { computeHrDrift } from "@/lib/metrics/effort";
 import { bestMovingTime, detectPauses, movingClock, movingTimeFromStreams, referenceTrack, withoutPauses } from "@/lib/metrics/pauses";
 import { segmentSpans, type SegmentSpan } from "@/lib/metrics/segment-times";
-import { type SkiAnalysis, analyzeSkiActivity, isWrongSkiTitle, skiUpToDate, speedSeries } from "@/lib/metrics/ski";
+import { type SkiAnalysis, analyzeSkiActivity, isWrongSkiTitle, skiTrack, skiUpToDate, speedSeries } from "@/lib/metrics/ski";
 import { paceSeries } from "@/lib/metrics/pace-series";
 import { avgPace } from "@/lib/metrics/pace";
 import { bestEffortsForActivity, personalRecords } from "@/lib/metrics/best-efforts";
@@ -178,7 +178,7 @@ export default async function ActivityDetailPage({
       : activity.time_in_zone;
   // Ski day: descents, lifts and stops. Saved once (list and coach read the totals).
   const ski = activity.sport === "ski" && streams
-    ? analyzeSkiActivity({ gps: streams.gps_series, distance: streams.distance_series, hr: streams.hr_series }, activity.source_title)
+    ? analyzeSkiActivity({ gps: streams.gps_series, hr: streams.hr_series }, activity.source_title)
     : null;
   if (ski && !skiUpToDate(activity.ski)) {
     const userId = user.id;
@@ -245,7 +245,7 @@ export default async function ActivityDetailPage({
       activity={ski && isWrongSkiTitle(activity.source_title) ? { ...activity, source_title: null } : activity}
       ski={ski}
       gps={gps}
-      trend={buildTrendSeries({ hr: moving?.hr, elevation: moving?.gps, pace, cadence, speed: ski && movingTrack ? speedSeries(movingTrack) : null, distance: ski ? null : movingTrack, pauses, paceFromGps: (streams?.distance_series?.length ?? 0) < 10 })}
+      trend={buildTrendSeries({ hr: moving?.hr, elevation: moving?.gps, pace, cadence, speed: ski ? speedSeries(skiTrack(moving?.gps)) : null, distance: ski ? null : movingTrack, pauses, paceFromGps: (streams?.distance_series?.length ?? 0) < 10 })}
       paceTargets={targets}
       hrZones={hrZones(profileCtx)}
       zones={zones}
